@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
       { path: "/", label: "Dashboard", icon: <IconDashboard /> },
       { path: "/watchlist", label: "Watchlist", icon: <IconWatch /> },
       { path: "/orders", label: "Orders", icon: <IconOrders /> },
+      { path: "/account-results", label: "Account Results", icon: <IconOrders /> },
       { path: "/positions", label: "Positions", icon: <IconPositions /> },
     ],
   },
