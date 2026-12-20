@@ -218,7 +218,7 @@ class Runner:
         self.sid, self.s, self.env = sid, spec, env
         self.account_id = (account_id or getattr(spec, "account_id", "") or "").strip()
         self.m, self.book, self.trading = env.market, env.book, env.trading
-        self.owner = f"rules:{sid}:{self.account_id or "default"}"
+        self.owner = f"rules:{sid}:{self.account_id or 'default'}"
         self.tag = _tag(spec.name)
         self.status = "starting"                    # starting | waiting | watching | done | halted | stopped
         self.paused = False
