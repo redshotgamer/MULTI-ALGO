@@ -464,3 +464,71 @@ def test_old_rule_strategies_still_work_beside_leg_strategies(env):
     b = c.post("/api/strategies", json={"spec": _leg_spec()}).json()["id"]
     rows = {r["id"]: r for r in c.get("/api/strategies").json()["strategies"]}
     assert rows[a]["spec"].get("version") != 2 and rows[b]["spec"]["version"] == 2 and rows[a]["valid"] and rows[b]["valid"]
+
+
+
+def test_all_connected_accounts_broadcast_uses_same_quantity_and_keeps_partial_results(env, monkeypatch):
+    svc, c = env
+    login(c)
+    svc.accounts = {
+        "angel-a": {"id": "angel-a", "label": "Angel A", "broker": "angelone"},
+        "angel-b": {"id": "angel-b", "label": "Angel B", "broker": "angelone"},
+    }
+    submitted = []
+
+    def fake_place(ticket, account_id=None):
+        submitted.append((account_id, ticket.qty, ticket.lots, ticket.side, ticket.key))
+        if account_id == "angel-b":
+            raise RuntimeError("broker rejected request")
+        return {"order_id": "order-a", "qty": ticket.qty, "account_id": account_id}
+
+    monkeypatch.setattr(svc.trading, "place", fake_place)
+    key = first(svc, "RELIANCE").key
+    response = c.post("/api/orders", json={
+        "key": key, "side": "B", "qty": 25, "product": "MIS",
+        "order_type": "MKT", "account_id": "all", "client_id": "broadcast-partial-1",
+    }).json()
+
+    assert [(aid, qty) for aid, qty, _, _, _ in submitted] == [("angel-a", 25), ("angel-b", 25)]
+    assert response["ok"] is False and response["partial"] is True
+    assert response["accounts_succeeded"] == 1 and response["accounts_failed"] == 1
+    assert response["results"][0]["order_id"] == "order-a"
+    assert response["results"][1]["error"] == "broker rejected request"
+
+
+def test_all_connected_accounts_broadcast_rejects_empty_account_set(env):
+    svc, c = env
+    login(c)
+    svc.accounts = {}
+    key = first(svc, "RELIANCE").key
+    response = c.post("/api/orders", json={
+        "key": key, "side": "B", "qty": 1, "product": "MIS",
+        "order_type": "MKT", "account_id": "all", "client_id": "broadcast-empty-1",
+    }).json()
+    assert response["ok"] is False
+    assert "No connected accounts" in response["error"]
+
+
+def test_all_connected_accounts_broadcast_idempotency_reuses_entire_result(env, monkeypatch):
+    svc, c = env
+    login(c)
+    svc.accounts = {
+        "angel-a": {"id": "angel-a", "label": "Angel A", "broker": "angelone"},
+        "angel-b": {"id": "angel-b", "label": "Angel B", "broker": "angelone"},
+    }
+    calls = []
+
+    def fake_place(ticket, account_id=None):
+        calls.append(account_id)
+        return {"order_id": f"order-{account_id}", "qty": ticket.qty, "account_id": account_id}
+
+    monkeypatch.setattr(svc.trading, "place", fake_place)
+    key = first(svc, "RELIANCE").key
+    body = {
+        "key": key, "side": "B", "qty": 7, "product": "MIS",
+        "order_type": "MKT", "account_id": "all", "client_id": "broadcast-repeat-1",
+    }
+    first_response = c.post("/api/orders", json=body).json()
+    duplicate_response = c.post("/api/orders", json=body).json()
+    assert first_response == duplicate_response
+    assert calls == ["angel-a", "angel-b"]
