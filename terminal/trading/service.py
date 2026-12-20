@@ -2,7 +2,7 @@
 TradingService: every manual action goes through here (UI buttons, square-off, panic).
 
 It resolves the instrument and lot size from the catalog (never from the browser), validates the ticket,
-applies the risk checks, and only then calls the gateway (live Kotak or the simulator).
+applies the risk checks, and only then calls the gateway (live broker or the simulator).
 """
 from __future__ import annotations
 
@@ -162,7 +162,7 @@ class TradingService:
         try:
             oid = gw.place(inst, t, qty)
         except OrderUnknown:
-            raise OrderUnknown("Kotak did not confirm the order. It may or may not have been placed - check the Orders page "
+            raise OrderUnknown("The broker did not confirm the order. It may or may not have been placed - check the Orders page "
                                "before trying again.")
         lbl = self.account_label(target_aid)
         log.info("order %s (%s, account %s): %s %s x%s %s", oid, t.tag, lbl or target_aid or "default", t.side, inst.symbol, qty, t.order_type)
@@ -204,7 +204,7 @@ class TradingService:
         try:
             target_gw.modify(order_id, order_type=order_type, qty=units, price=price, trigger=trigger, validity=validity)
         except OrderUnknown:
-            raise OrderUnknown("Kotak did not confirm the change - check the Orders page")
+            raise OrderUnknown("The broker did not confirm the change - check the Orders page")
 
     def cancel(self, order_id: str) -> None:
         gws = self.all_gateways()
@@ -215,11 +215,11 @@ class TradingService:
                     gw.cancel(order_id)
                     return
                 except OrderUnknown:
-                    raise OrderUnknown("Kotak did not confirm the cancel - check the Orders page")
+                    raise OrderUnknown("The broker did not confirm the cancel - check the Orders page")
         try:
             self.gateway().cancel(order_id)
         except OrderUnknown:
-            raise OrderUnknown("Kotak did not confirm the cancel - check the Orders page")
+            raise OrderUnknown("The broker did not confirm the cancel - check the Orders page")
 
     # --------------------------------------------------------------- square off
     def _closing_ticket(self, p: PositionRow) -> OrderTicket | None:
