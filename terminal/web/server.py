@@ -595,11 +595,14 @@ def create_app(svc: Services, password: str) -> FastAPI:
     def place(body: OrderIn):
         def go():
             now = time.time()
-            for k in [k for k, (t, _) in recent_orders.items() if now - t > 120]:
-                recent_orders.pop(k, None)
-            if body.client_id and body.client_id in recent_orders:          # a double-click / retry: same answer, no 2nd order
-                return recent_orders[body.client_id][1]
             with order_lock:
+                # Check and reserve the idempotency key while holding the same lock as
+                # broker submission. Checking before the lock lets two simultaneous
+                # requests both pass and place duplicate orders.
+                for k in [k for k, (created, _) in recent_orders.items() if now - created > 120]:
+                    recent_orders.pop(k, None)
+                if body.client_id and body.client_id in recent_orders:
+                    return recent_orders[body.client_id][1]
                 target = body.account_id.strip() if body.account_id and body.account_id.strip() != "default" else None
                 if target == "all":
                     # Broadcast the exact same validated ticket quantity to every connected account.
@@ -627,9 +630,9 @@ def create_app(svc: Services, password: str) -> FastAPI:
                                     body.price, body.trigger, body.validity)
                     res = svc.trading.place(t, account_id=target)
                     out = {"ok": True, **res}
-            if body.client_id:
-                recent_orders[body.client_id] = (now, out)
-            return out
+                if body.client_id:
+                    recent_orders[body.client_id] = (now, out)
+                return out
         return safe(go)
 
     @app.put("/api/orders/{order_id}", dependencies=[Depends(guard)])
