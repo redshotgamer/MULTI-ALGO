@@ -608,12 +608,15 @@ def create_app(svc: Services, password: str) -> FastAPI:
                     # Broadcast the exact same validated ticket quantity to every connected account.
                     # Keep each result independent: one broker rejection must not hide successful submissions.
                     results = []
-                    aids = list(svc.accounts.keys())
+                    # Only Angel One accounts are eligible for this broadcast. This
+                    # remains safe while legacy broker records may still exist.
+                    aids = [aid for aid, account in svc.accounts.items() if account.get("broker") == "angelone"]
                     if not aids:
-                        raise OrderError("No connected accounts. Connect at least one Angel One account first.")
+                        raise OrderError("No connected Angel One accounts. Connect at least one Angel One account first.")
+                    t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
+                                    body.price, body.trigger, body.validity)
+                    _, broadcast_qty, _ = svc.trading.validate(t)
                     for aid in aids:
-                        t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
-                                        body.price, body.trigger, body.validity)
                         try:
                             res = svc.trading.place(t, account_id=aid)
                             results.append({"account_id": aid, "ok": True, **res})
@@ -623,7 +626,7 @@ def create_app(svc: Services, password: str) -> FastAPI:
                     failed = [r for r in results if not r["ok"]]
                     out = {"ok": bool(succeeded) and not failed, "partial": bool(succeeded) and bool(failed),
                            "results": results, "order_id": succeeded[0]["order_id"] if len(succeeded) == 1 else "",
-                           "qty_per_account": body.qty if body.qty else body.lots,
+                           "qty_per_account": broadcast_qty,
                            "accounts_succeeded": len(succeeded), "accounts_failed": len(failed)}
                 else:
                     t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
