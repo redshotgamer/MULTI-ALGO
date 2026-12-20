@@ -602,14 +602,26 @@ def create_app(svc: Services, password: str) -> FastAPI:
             with order_lock:
                 target = body.account_id.strip() if body.account_id and body.account_id.strip() != "default" else None
                 if target == "all":
+                    # Broadcast the exact same validated ticket quantity to every connected account.
+                    # Keep each result independent: one broker rejection must not hide successful submissions.
                     results = []
-                    aids = list(svc.accounts.keys()) or ["default"]
+                    aids = list(svc.accounts.keys())
+                    if not aids:
+                        raise OrderError("No connected accounts. Connect at least one Angel One account first.")
                     for aid in aids:
                         t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
                                         body.price, body.trigger, body.validity)
-                        res = svc.trading.place(t, account_id=aid)
-                        results.append(res)
-                    out = {"ok": True, "results": results, "order_id": results[0]["order_id"] if results else "", "qty": sum(r.get("qty", 0) for r in results)}
+                        try:
+                            res = svc.trading.place(t, account_id=aid)
+                            results.append({"account_id": aid, "ok": True, **res})
+                        except Exception as exc:
+                            results.append({"account_id": aid, "ok": False, "error": str(exc)})
+                    succeeded = [r for r in results if r["ok"]]
+                    failed = [r for r in results if not r["ok"]]
+                    out = {"ok": bool(succeeded) and not failed, "partial": bool(succeeded) and bool(failed),
+                           "results": results, "order_id": succeeded[0]["order_id"] if len(succeeded) == 1 else "",
+                           "qty_per_account": body.qty if body.qty else body.lots,
+                           "accounts_succeeded": len(succeeded), "accounts_failed": len(failed)}
                 else:
                     t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
                                     body.price, body.trigger, body.validity)
