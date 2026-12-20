@@ -58,52 +58,22 @@ function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClos
       </>
     }>
       <form id="acct-form" className="stack" onSubmit={submit} autoComplete="off">
-        {/* Broker Selector */}
-        <div className="field">
-          <label>Broker Platform</label>
-          <div className="seg full">
-            <button
-              type="button"
-              disabled={!!edit}
-              aria-pressed={!isAngel}
-              onClick={() => set({ broker: "kotak" })}
-            >
-              Kotak Neo
-            </button>
-            <button
-              type="button"
-              disabled={!!edit}
-              aria-pressed={isAngel}
-              onClick={() => set({ broker: "angelone" })}
-            >
-              Angel One (SmartAPI)
-            </button>
-          </div>
-          <span className="hint">
-            {isAngel
-              ? "Connect your Angel One account using SmartAPI credentials."
-              : "Connect your Kotak Neo account using Neo API credentials."}
-          </span>
-        </div>
-
-        <Field id="a-label" label="Account name" hint="Only for you, to tell accounts apart. For example: Angel One, Kotak Main, Account 2.">
+        <Field id="a-label" label="Account name" hint="Only for you, to tell accounts apart. For example: Main account, Account 2.">
           <input id="a-label" className="input" maxLength={40} value={f.label} onChange={(e) => set({ label: e.target.value })} autoFocus />
         </Field>
 
-        <>
-            <Field id="a-apikey" label="Angel One API Key" hint={kept(true) || "Your SmartAPI App API Key from smartapi.angelbroking.com"}>
-              <input id="a-apikey" className="input" type={secretType} autoComplete="off" spellCheck={false} value={f.api_key} onChange={(e) => set({ api_key: e.target.value, consumer_key: e.target.value })} />
+        <Field id="a-apikey" label="Angel One API Key" hint={kept(true) || "Your SmartAPI App API Key from smartapi.angelbroking.com"}>
+              <input id="a-apikey" className="input" type={secretType} autoComplete="off" spellCheck={false} value={f.api_key} onChange={(e) => set({ api_key: e.target.value })} />
             </Field>
             <div className="form-grid">
               <Field id="a-ccode" label="Client Code (User ID)" hint={edit ? "Cannot be changed." : "Your Angel One Client Code, e.g. A123456"}>
-                <input id="a-ccode" className="input" autoComplete="off" spellCheck={false} maxLength={20} value={edit ? edit.ucc : f.client_code} disabled={!!edit} onChange={(e) => set({ client_code: e.target.value.toUpperCase(), ucc: e.target.value.toUpperCase() })} />
+                <input id="a-ccode" className="input" autoComplete="off" spellCheck={false} maxLength={20} value={edit ? edit.ucc : f.client_code} disabled={!!edit} onChange={(e) => set({ client_code: e.target.value.toUpperCase() })} />
               </Field>
               <Field id="a-pin" label="Trading PIN" hint={kept(edit?.has_mpin ?? false) || "Your 4-digit Angel One MPIN / PIN."}>
-                <input id="a-pin" className="input num" type={secretType} inputMode="numeric" autoComplete="off" maxLength={8} value={f.pin} onChange={(e) => set({ pin: e.target.value.replace(/\D/g, ""), mpin: e.target.value.replace(/\D/g, "") })} />
+                <input id="a-pin" className="input num" type={secretType} inputMode="numeric" autoComplete="off" maxLength={8} value={f.pin} onChange={(e) => set({ pin: e.target.value.replace(/\D/g, "") })} />
               </Field>
             </div>
-          </>
-        </>
+
 
         <Field id="a-totp" label="TOTP secret (optional)" hint={<>{kept(edit?.has_totp_secret ?? false)} {" "}
           With it, the terminal makes the daily 6-digit code itself and you do not type it. <b>Anyone who gets this file and your dashboard password can then log in as you.</b> Leave empty to type the code each morning (safer).</>}>
