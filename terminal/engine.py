@@ -133,8 +133,8 @@ class Engine:
             if pos is None:
                 self.phase = "BLOCKED"
                 self.manual_action_required = True
-                self.say("CRITICAL", "Could not read your broker positions, so the terminal cannot tell whether a trade "
-                                     "is already open. It will not trade blind. Check the Angel One app / your login and "
+                self.say("CRITICAL", "Could not read your Kotak positions, so the terminal cannot tell whether a trade "
+                                     "is already open. It will not trade blind. Check the Kotak app / your login and "
                                      "start again.")
                 return False
             u = self.cfg.inst.underlying.upper()
@@ -357,13 +357,13 @@ class Engine:
                               f"OPEN THE KOTAK APP NOW: you may be short {sym} with NO stop-loss.")
         elif net < 0:
             self.say("WARN", f"Broker shows you short {-net} {sym}; treating the entry as filled "
-                             f"(price estimated). Cancel any part of the sell order still open in the Angel One app.")
+                             f"(price estimated). Cancel any part of the sell order still open in the Kotak app.")
             self._entry_filled(sig, -net, avg or sig.limit_price, ts, estimated=True)
         elif net > 0:
-            self._halt_manual(f"Unexpected LONG {net} {sym} at the broker. Check the Angel One app.")
+            self._halt_manual(f"Unexpected LONG {net} {sym} at the broker. Check the Kotak app.")
         else:
             self._halt_manual(f"Entry order {oid or '(id unknown)'} for {sym} could not be confirmed and no position "
-                              f"shows yet. It may still be resting at the broker - CHECK THE APP and cancel it if open.")
+                              f"shows yet. It may still be resting at Kotak - CHECK THE APP and cancel it if open.")
 
     def _entry_filled(self, sig: Signal, qty: int, price: float, ts: datetime, estimated: bool) -> None:
         if qty < sig.qty:
@@ -385,7 +385,7 @@ class Engine:
             # the stop may or may not be resting. Do NOT add a second one; the software stop still works,
             # and _do_exit() checks positions before buying back.
             self._sl_oid = None
-            self.say("ERROR", f"Exchange SL reply unclear ({e}). Check the Angel One app for a resting buy-stop; "
+            self.say("ERROR", f"Exchange SL reply unclear ({e}). Check the Kotak app for a resting buy-stop; "
                               f"the software stop-loss is active.")
         except Exception as e:
             self.say("CRITICAL", f"Could not place the exchange stop-loss ({e}). Closing the trade rather "
@@ -409,7 +409,7 @@ class Engine:
             self._sl_unreadable = 0
             pos = self.strategy.pos
             if not st.avg_price:
-                self.say("WARN", "Exchange SL filled but Angel One gave no average price - using the trigger price")
+                self.say("WARN", "Exchange SL filled but Kotak gave no average price - using the trigger price")
             self._finish_exit(st.avg_price or pos.sl, ts, "SL(exchange)")
         elif st.state in ("REJECTED", "CANCELLED"):
             self.say("ERROR", f"Exchange SL order is {st.state} ({st.reason}) - relying on the software stop-loss")
@@ -434,7 +434,7 @@ class Engine:
                 return False
             if net > 0:
                 self._halt_manual(f"Now LONG {net} {sym} at the broker (a buy-back probably executed twice). "
-                                  f"Check the Angel One app and close it.")
+                                  f"Check the Kotak app and close it.")
                 return False
             short = -net
             got = remaining - short

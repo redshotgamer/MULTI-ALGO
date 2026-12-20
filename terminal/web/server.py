@@ -55,8 +55,9 @@ class ConnectIn(BaseModel):
 
 
 class AccountIn(BaseModel):
-    broker: Literal["angelone"] = "angelone"
+    broker: Literal["kotak", "angelone"] = "kotak"
     label: str = Field("", max_length=40)
+    # Kotak fields
     consumer_key: str = Field("", max_length=300)
     mobile: str = Field("", max_length=24)
     ucc: str = Field("", max_length=30)
