@@ -20,17 +20,13 @@ services:
         value: "0.0.0.0"
       - key: PORT
         value: "10000"
-      - key: NEO_ENVIRONMENT
-        value: "prod"
-      - key: NEO_CONSUMER_KEY
+      - key: ANGEL_API_KEY
         sync: false
-      - key: NEO_CONSUMER_SECRET
+      - key: ANGEL_CLIENT_CODE
         sync: false
-      - key: NEO_MOBILE_NUMBER
+      - key: ANGEL_PIN
         sync: false
-      - key: NEO_PASSWORD
-        sync: false
-      - key: NEO_MPIN
+      - key: ANGEL_TOTP_SECRET
         sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
