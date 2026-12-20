@@ -31,8 +31,6 @@ from .netip import NetIpError, parse_ips
 MAX_ACCOUNTS = 10
 ENV_ID = "env"
 SECRET_FIELDS = ("api_key", "pin", "totp_secret")
-_ENV_NAMES = {"consumer_key": "NEO_CONSUMER_KEY", "mobile": "NEO_MOBILE_NUMBER", "ucc": "NEO_UCC", "mpin": "NEO_MPIN",
-              "totp_secret": "NEO_TOTP_SECRET"}
 
 
 class VaultError(ValueError):
@@ -382,7 +380,7 @@ class AccountVault:
                 "label": a["label"],
                 "source": a["source"],
                 "ucc": mask_ucc(ucc_val),
-                "mobile": mask_mobile(a.get("mobile", "")) if False and a.get("mobile") else "",
+                "mobile": "",
                 "token": _tail(token_val, 4),
                 "has_mpin": bool(a.get("pin") or a.get("mpin")),
                 "has_totp_secret": bool(a.get("totp_secret")),
@@ -487,7 +485,7 @@ class AccountVault:
 
 def scrub(text: str, creds: dict[str, str]) -> str:
     """Remove any secret that a broker or library error message might repeat."""
-    for k in ("NEO_CONSUMER_KEY", "NEO_MPIN", "NEO_TOTP_SECRET", "ANGEL_API_KEY", "ANGEL_PIN", "ANGEL_TOTP_SECRET"):
+    for k in ("ANGEL_API_KEY", "ANGEL_PIN", "ANGEL_TOTP_SECRET"):
         v = creds.get(k, "")
         if v and len(v) >= 4:
             text = text.replace(v, "••••")
