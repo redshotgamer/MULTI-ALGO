@@ -559,3 +559,53 @@ def test_all_connected_accounts_broadcast_reports_derivative_units_not_lots(env,
 
     assert submitted == [("angel-a", 2), ("angel-b", 2)]
     assert response["qty_per_account"] == 150
+
+
+
+def test_order_modify_and_cancel_are_scoped_to_the_originating_account(env, monkeypatch):
+    svc, c = env
+    login(c)
+    calls = []
+
+    def fake_modify(order_id, **kwargs):
+        calls.append(("modify", order_id, kwargs.get("account_id")))
+
+    def fake_cancel(order_id, account_id=None):
+        calls.append(("cancel", order_id, account_id))
+
+    monkeypatch.setattr(svc.trading, "modify", fake_modify)
+    monkeypatch.setattr(svc.trading, "cancel", fake_cancel)
+    body = {
+        "order_type": "L", "lots": 0, "qty": 5,
+        "price": 101.5, "trigger": 0, "validity": "DAY",
+    }
+    modified = c.put("/api/orders/shared-id?account_id=angel-b", json=body)
+    cancelled = c.delete("/api/orders/shared-id?account_id=angel-b")
+    assert modified.json()["ok"] is True
+    assert cancelled.json()["ok"] is True
+    assert calls == [
+        ("modify", "shared-id", "angel-b"),
+        ("cancel", "shared-id", "angel-b"),
+    ]
+
+
+def test_order_modify_and_cancel_keep_legacy_unscoped_api_compatibility(env, monkeypatch):
+    svc, c = env
+    login(c)
+    calls = []
+
+    def fake_modify(order_id, **kwargs):
+        calls.append(("modify", kwargs.get("account_id")))
+
+    def fake_cancel(order_id, account_id=None):
+        calls.append(("cancel", account_id))
+
+    monkeypatch.setattr(svc.trading, "modify", fake_modify)
+    monkeypatch.setattr(svc.trading, "cancel", fake_cancel)
+    body = {
+        "order_type": "MKT", "lots": 0, "qty": 2,
+        "price": 0, "trigger": 0, "validity": "DAY",
+    }
+    assert c.put("/api/orders/legacy-id", json=body).json()["ok"] is True
+    assert c.delete("/api/orders/legacy-id").json()["ok"] is True
+    assert calls == [("modify", None), ("cancel", None)]

@@ -106,10 +106,15 @@ export function Orders() {
   const openCount = filteredRows.filter((r) => r.open).length;
   const isFiltered = selectedAccount !== "all" || selectedExchange !== "ALL" || searchQuery.trim() !== "";
 
+  function orderKey(o: OrderRow) {
+    return `${o.account_id || "default"}:${o.id}`;
+  }
+
   async function cancel(o: OrderRow) {
-    setBusyId(o.id);
+    const key = orderKey(o);
+    setBusyId(key);
     try {
-      await api(`/orders/${encodeURIComponent(o.id)}`, { method: "DELETE" });
+      await api(`/orders/${encodeURIComponent(o.id)}?account_id=${encodeURIComponent(o.account_id || "")}`, { method: "DELETE" });
       toast(`Cancelled ${o.label}`);
       ord.reload();
     } catch (e) {
@@ -228,7 +233,7 @@ export function Orders() {
                   </thead>
                   <tbody>
                     {filteredRows.map((o) => (
-                      <tr key={o.id} className={o.status === "CANCELLED" || o.status === "REJECTED" ? "dim" : ""}>
+                      <tr key={orderKey(o)} className={o.status === "CANCELLED" || o.status === "REJECTED" ? "dim" : ""}>
                         <td className="muted">{shortTime(o.time)}</td>
                         <td>
                           <div className="cell-name">
@@ -248,7 +253,7 @@ export function Orders() {
                           {o.open && (
                             <div className="acts">
                               <button className="btn sm" onClick={() => openTicket({ key: o.key, label: o.label || o.symbol, side: o.side, lot: o.lot, tick: 0.05, modify: o, account_id: o.account_id })}><IconEdit />Modify</button>
-                              <button className="btn sm danger" disabled={busyId === o.id} onClick={() => cancel(o)}><IconX />Cancel</button>
+                              <button className="btn sm danger" disabled={busyId === orderKey(o)} onClick={() => cancel(o)}><IconX />Cancel</button>
                             </div>
                           )}
                         </td>
@@ -261,7 +266,7 @@ export function Orders() {
               {/* Mobile Cards View */}
               <div className="show-on-mobile" style={{ padding: "10px" }}>
                 {filteredRows.map((o) => (
-                  <div key={o.id} className="m-card" style={{ opacity: o.status === "CANCELLED" || o.status === "REJECTED" ? 0.7 : 1 }}>
+                  <div key={orderKey(o)} className="m-card" style={{ opacity: o.status === "CANCELLED" || o.status === "REJECTED" ? 0.7 : 1 }}>
                     <div className="m-card-h">
                       <div className="m-card-title">
                         <span className={`chip ${o.side === "B" ? "buy" : "sell"}`}>{o.side === "B" ? "Buy" : "Sell"}</span>

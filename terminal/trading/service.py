@@ -179,19 +179,27 @@ class TradingService:
             except Exception:
                 log.exception("order hook failed")
 
-    def modify(self, order_id: str, *, order_type: str, lots: int, qty: int, price: float, trigger: float, validity: str) -> None:
-        gws = self.all_gateways()
-        target_gw = None
-        for aid, gw in gws.items():
-            row = next((o for o in (gw.orders() or []) if o.id == order_id), None)
-            if row is not None:
-                target_gw = gw
-                break
-        if target_gw is None:
-            target_gw = self.gateway()
+    def modify(self, order_id: str, *, order_type: str, lots: int, qty: int, price: float, trigger: float,
+               validity: str, account_id: str | None = None) -> None:
+        # When the caller supplies an account, never search another gateway: broker
+        # order IDs can collide across accounts and must remain account-scoped.
+        if account_id:
+            target_gw = self.gateway(account_id)
             row = next((o for o in (target_gw.orders() or []) if o.id == order_id), None)
+        else:
+            gws = self.all_gateways()
+            target_gw = None
+            row = None
+            for gw in gws.values():
+                row = next((o for o in (gw.orders() or []) if o.id == order_id), None)
+                if row is not None:
+                    target_gw = gw
+                    break
+            if target_gw is None:
+                target_gw = self.gateway()
+                row = next((o for o in (target_gw.orders() or []) if o.id == order_id), None)
         if row is None:
-            raise OrderError("Order not found")
+            raise OrderError("Order not found in the selected account" if account_id else "Order not found")
         if not row.is_open:
             raise OrderError("Only open orders can be modified")
         if order_type not in ORDER_TYPES or validity not in ("DAY", "IOC"):
@@ -206,20 +214,30 @@ class TradingService:
         except OrderUnknown:
             raise OrderUnknown("Kotak did not confirm the change - check the Orders page")
 
-    def cancel(self, order_id: str) -> None:
+    def cancel(self, order_id: str, account_id: str | None = None) -> None:
+        if account_id:
+            gw = self.gateway(account_id)
+            row = next((o for o in (gw.orders() or []) if o.id == order_id), None)
+            if row is None:
+                raise OrderError("Order not found in the selected account")
+            try:
+                gw.cancel(order_id)
+                return
+            except OrderUnknown:
+                raise OrderUnknown("Broker did not confirm the cancel - check that account's Orders page")
         gws = self.all_gateways()
-        for aid, gw in gws.items():
+        for gw in gws.values():
             row = next((o for o in (gw.orders() or []) if o.id == order_id), None)
             if row is not None:
                 try:
                     gw.cancel(order_id)
                     return
                 except OrderUnknown:
-                    raise OrderUnknown("Kotak did not confirm the cancel - check the Orders page")
+                    raise OrderUnknown("Broker did not confirm the cancel - check the Orders page")
         try:
             self.gateway().cancel(order_id)
         except OrderUnknown:
-            raise OrderUnknown("Kotak did not confirm the cancel - check the Orders page")
+            raise OrderUnknown("Broker did not confirm the cancel - check the Orders page")
 
     # --------------------------------------------------------------- square off
     def _closing_ticket(self, p: PositionRow) -> OrderTicket | None:

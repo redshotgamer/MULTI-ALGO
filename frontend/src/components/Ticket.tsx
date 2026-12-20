@@ -89,7 +89,7 @@ function Ticket({ req }: { req: TicketReq }) {
     setError(null);
     try {
       if (m) {
-        await api(`/orders/${encodeURIComponent(m.id)}`, {
+        await api(`/orders/${encodeURIComponent(m.id)}?account_id=${encodeURIComponent(m.account_id || req.account_id || "")}`, {
           method: "PUT",
           body: { order_type: otype, lots: deriv ? lots : 0, qty: deriv ? 0 : qty, price: needsPrice ? Number(price) : 0, trigger: needsTrigger ? Number(trigger) : 0, validity },
         });
