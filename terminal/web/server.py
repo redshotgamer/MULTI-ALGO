@@ -911,8 +911,11 @@ def create_app(svc: Services, password: str) -> FastAPI:
             if svc.mode == "live" and not body.confirm_live:
                 raise RuntimeError("Live mode: confirm that this strategy may place REAL orders")
             with order_lock:
-                svc.rules.start(sid, account_id=body.account_id)
-            return {"ok": True}
+                started = svc.rules.start(sid, account_id=body.account_id)
+            snap = started.snapshot()
+            return {"ok": True, "account_id": body.account_id or snap.get("account_id", ""),
+                    "accounts": snap.get("accounts", []),
+                    "partial": any(a.get("status") == "failed" for a in snap.get("accounts", []))}
         return guarded(go)
 
     @app.post("/api/strategies/{sid}/pause", dependencies=[Depends(guard)])
