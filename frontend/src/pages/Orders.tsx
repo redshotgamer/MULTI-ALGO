@@ -109,7 +109,7 @@ export function Orders() {
   async function cancel(o: OrderRow) {
     setBusyId(o.id);
     try {
-      await api(`/orders/${encodeURIComponent(o.id)}`, { method: "DELETE" });
+      await api(`/orders/${encodeURIComponent(o.id)}?account_id=${encodeURIComponent(o.account_id || "")}`, { method: "DELETE" });
       toast(`Cancelled ${o.label}`);
       ord.reload();
     } catch (e) {
