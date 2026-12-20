@@ -134,7 +134,7 @@ function Ticket({ req }: { req: TicketReq }) {
         <div className="drawer-b">
           {connectedAccounts.length > 0 && !m && (
             <div className="field">
-              <label htmlFor="t-acct">Account (where to punch)</label>
+              <label htmlFor="t-acct">Execution account</label>
               <select
                 id="t-acct"
                 className="select"
@@ -148,7 +148,7 @@ function Ticket({ req }: { req: TicketReq }) {
                   </option>
                 ))}
                 {connectedAccounts.length > 1 && (
-                  <option value="all">⚡ All accounts ({connectedAccounts.map((a) => a.label).join(", ")})</option>
+                  <option value="all">⚡ All Connected Accounts ({connectedAccounts.length})</option>
                 )}
               </select>
             </div>
@@ -241,8 +241,8 @@ function Ticket({ req }: { req: TicketReq }) {
           <span className="hint" style={{ textAlign: "center" }}>
             {sess?.mode === "live"
               ? targetAccount === "all"
-                ? "This sends real orders to ALL connected Kotak accounts."
-                : `This sends a real order to ${connectedAccounts.find((a) => a.id === targetAccount)?.label ?? "Kotak"}.`
+                ? "LIVE mode: this sends a real order to every connected Angel One account."
+                : `LIVE mode: this sends a real order to ${connectedAccounts.find((a) => a.id === targetAccount)?.label ?? "the selected Angel One account"}.`
               : sess?.mode === "paper"
               ? "Paper mode: simulated order at real prices."
               : "Sample mode: simulated order at invented prices."}
