@@ -48,9 +48,8 @@ export function Algo() {
   const [showLaunchModal, setShowLaunchModal] = useState(false);
   const [confirmLive, setConfirmLive] = useState(false);
   const connectedAccounts = s?.accounts?.length ? s.accounts : s?.account ? [s.account] : [];
-  const [launchAccount, setLaunchAccount] = useState<string>(() =>
-    s?.active_account_id || s?.accounts?.[0]?.id || s?.account?.id || "all"
-  );
+  const [launchAccount, setLaunchAccount] = useState<string>("");
+  const resolvedLaunchAccount = launchAccount || s?.active_account_id || s?.accounts?.[0]?.id || s?.account?.id || "all";
 
   const runningStrats = (a?.running ?? []).filter((r) => r.running);
   const availableStrats = a?.available ?? [];
@@ -72,7 +71,7 @@ export function Algo() {
     try {
       const result = await api<{ ok: boolean; partial?: boolean; accounts?: { account_label?: string; status?: string }[] }>(`/strategies/${sid}/start`, {
         method: "POST",
-        body: { confirm_live: confirmLive, account_id: launchAccount },
+        body: { confirm_live: confirmLive, account_id: resolvedLaunchAccount },
       });
       toast(result.partial ? "Algo started with account-level failures. Check per-account status." : "Algo started successfully", result.partial ? "err" : "info");
       setSelectedLaunchStrat(null);
@@ -436,8 +435,8 @@ export function Algo() {
               {connectedAccounts.length > 0 && (
                 <div className="field">
                   <label>Execution account</label>
-                  <select className="select" value={launchAccount} onChange={(e) => setLaunchAccount(e.target.value)}>
-                    {connectedAccounts.length > 1 && <option value="all">All Connected Accounts</option>}
+                  <select className="select" value={resolvedLaunchAccount} onChange={(e) => setLaunchAccount(e.target.value)}>
+                    <option value="all">All Connected Accounts ({connectedAccounts.length})</option>
                     {connectedAccounts.map((account) => <option key={account.id} value={account.id}>{account.label} ({account.ucc || account.id})</option>)}
                   </select>
                   <small className="hint">All Connected Accounts runs a separate strategy instance on each account with the same strategy quantity and independent positions and exits.</small>
@@ -451,7 +450,7 @@ export function Algo() {
                     onChange={(e) => setConfirmLive(e.target.checked)}
                   />
                   <span style={{ fontSize: "13px", fontWeight: 600 }}>
-                    LIVE mode: I confirm this strategy may place REAL orders on {launchAccount === "all" ? "every connected account" : "the selected account"}.
+                    LIVE mode: I confirm this strategy may place REAL orders on {resolvedLaunchAccount === "all" ? "every connected account" : "the selected account"}.
                   </span>
                 </label>
               ) : (
