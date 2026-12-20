@@ -74,7 +74,7 @@ export function Algo() {
         method: "POST",
         body: { confirm_live: confirmLive, account_id: launchAccount },
       });
-      toast(result.partial ? "Algo started with account-level failures. Check per-account status." : "Algo started successfully", result.partial ? "err" : "ok");
+      toast(result.partial ? "Algo started with account-level failures. Check per-account status." : "Algo started successfully", result.partial ? "err" : "info");
       setSelectedLaunchStrat(null);
       setShowLaunchModal(false);
       setConfirmLive(false);
