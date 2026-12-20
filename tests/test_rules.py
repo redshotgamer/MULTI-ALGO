@@ -556,12 +556,15 @@ def test_all_account_strategy_start_creates_independent_runner_per_gateway(w):
     spec = tmpl("straddle")
     sid = w.store.save_strategy(None, spec["name"], spec)
     other = FlakyBroker(w.hub, w.cat)
-    w.trading._all_gws = lambda: {"paper-a": w.broker, "paper-b": other}
+    gateways = {"paper-a": w.broker, "paper-b": other}
+    w.trading._all_gws = lambda: gateways
+    w.trading._gw = lambda aid=None: gateways.get(aid)
     group = w.eng.start(sid, threaded=False, account_id="all")
     assert set(group.runners) == {"paper-a", "paper-b"}
     assert group.runners["paper-a"] is not group.runners["paper-b"]
     assert group.runners["paper-a"].account_id == "paper-a"
     assert group.runners["paper-b"].account_id == "paper-b"
+    assert group.runners["paper-a"].s.lots == group.runners["paper-b"].s.lots == spec["lots"]
     snap = w.eng.status(sid)
     assert snap["account_id"] == "all"
     assert {a["account_id"] for a in snap["accounts"]} == {"paper-a", "paper-b"}
