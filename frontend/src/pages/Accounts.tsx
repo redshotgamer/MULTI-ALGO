@@ -31,7 +31,6 @@ function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClos
   const set = (p: Partial<AccountForm>) => setF({ ...f, ...p });
   const secretType = show ? "text" : "password";
   const kept = (saved: boolean) => (edit && saved ? "Saved. Leave empty to keep it." : "");
-  const isAngel = true;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -59,40 +58,11 @@ function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClos
       </>
     }>
       <form id="acct-form" className="stack" onSubmit={submit} autoComplete="off">
-        {/* Broker Selector */}
-        <div className="field">
-          <label>Broker Platform</label>
-          <div className="seg full">
-            <button
-              type="button"
-              disabled={!!edit}
-              aria-pressed={!isAngel}
-              onClick={() => set({ broker: "kotak" })}
-            >
-              Kotak Neo
-            </button>
-            <button
-              type="button"
-              disabled={!!edit}
-              aria-pressed={isAngel}
-              onClick={() => set({ broker: "angelone" })}
-            >
-              Angel One (SmartAPI)
-            </button>
-          </div>
-          <span className="hint">
-            {isAngel
-              ? "Connect your Angel One account using SmartAPI credentials."
-              : "Connect your Kotak Neo account using Neo API credentials."}
-          </span>
-        </div>
-
-        <Field id="a-label" label="Account name" hint="Only for you, to tell accounts apart. For example: Angel One, Kotak Main, Account 2.">
+        <Field id="a-label" label="Account name" hint="Only for you, to tell accounts apart. For example: Main account, Account 2.">
           <input id="a-label" className="input" maxLength={40} value={f.label} onChange={(e) => set({ label: e.target.value })} autoFocus />
         </Field>
 
-        {isAngel ? (
-          <>
+        <>
             <Field id="a-apikey" label="Angel One API Key" hint={kept(true) || "Your SmartAPI App API Key from smartapi.angelbroking.com"}>
               <input id="a-apikey" className="input" type={secretType} autoComplete="off" spellCheck={false} value={f.api_key} onChange={(e) => set({ api_key: e.target.value })} />
             </Field>
@@ -104,8 +74,7 @@ function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClos
                 <input id="a-pin" className="input num" type={secretType} inputMode="numeric" autoComplete="off" maxLength={8} value={f.pin} onChange={(e) => set({ pin: e.target.value.replace(/\D/g, "") })} />
               </Field>
             </div>
-          </>
-        )}
+        </>
 
         <Field id="a-totp" label="TOTP secret (optional)" hint={<>{kept(edit?.has_totp_secret ?? false)} {" "}
           With it, the terminal makes the daily 6-digit code itself and you do not type it. <b>Anyone who gets this file and your dashboard password can then log in as you.</b> Leave empty to type the code each morning (safer).</>}>
@@ -131,8 +100,7 @@ function ConnectDialog({ a, mode, onClose, onDone }: { a: Account; mode: string;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const needCode = !a.has_totp_secret;
-  const isAngel = a.broker === "angelone";
-  const brokerName = isAngel ? "Angel One" : "Kotak Neo";
+  const brokerName = "Angel One";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -209,7 +177,6 @@ export function AccountsPanel() {
         {data && !data.can_connect && <div className="notice">Sample mode uses invented data and never logs in to brokers. You can still save accounts here; to connect one, choose <b>Paper trade</b> (real prices, simulated orders) in the <b>Trading mode</b> box above.</div>}
         {data && data.can_connect && !connectedAny && rows.length > 0 && <div className="notice warn">Not connected to any account. Press Connect on one below.</div>}
         {rows.map((a) => {
-          const isAngel = a.broker === "angelone";
           return (
             <div key={a.id} className="acct">
               <div className="acct-main">
