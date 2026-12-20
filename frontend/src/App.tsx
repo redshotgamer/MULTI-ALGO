@@ -16,6 +16,7 @@ import { ConnectGate, LoginPage } from "./pages/Gate";
 import { Orders } from "./pages/Orders";
 import { Positions } from "./pages/Positions";
 import { Settings } from "./pages/Settings";
+import { AccountResults } from "./pages/AccountResults";
 import { Strategies } from "./pages/Strategies";
 import { StrategyBuilder } from "./pages/StrategyBuilder";
 import { Watchlist } from "./pages/Watchlist";
@@ -24,6 +25,7 @@ const ROUTES: Record<string, () => JSX.Element> = {
   "/": Dashboard,
   "/watchlist": Watchlist,
   "/orders": Orders,
+  "/account-results": AccountResults,
   "/positions": Positions,
   "/chart": ChartPage,
   "/chain": Chain,
