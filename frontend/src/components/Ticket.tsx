@@ -57,6 +57,7 @@ function Ticket({ req }: { req: TicketReq }) {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [broadcastResults, setBroadcastResults] = useState<Array<{ account_id: string; ok: boolean; order_id?: string; error?: string }> | null>(null);
   const clientId = useRef(uuid());
   const touchedPrice = useRef(!!m);
 
@@ -94,7 +95,7 @@ function Ticket({ req }: { req: TicketReq }) {
         });
         toast(`Order ${m.id} modified`);
       } else {
-        const r = await api<{ order_id: string; qty: number }>("/orders", {
+        const r = await api<{ order_id?: string; qty?: number; results?: Array<{ account_id: string; ok: boolean; order_id?: string; error?: string }>; accounts_succeeded?: number; accounts_failed?: number }>("/orders", {
           method: "POST",
           body: {
             key: req.key, side, lots: deriv ? lots : 0, qty: deriv ? 0 : qty, product, order_type: otype,
@@ -102,9 +103,16 @@ function Ticket({ req }: { req: TicketReq }) {
             account_id: targetAccount,
           },
         });
+        if (targetAccount === "all" && Array.isArray(r.results)) {
+          setBroadcastResults(r.results);
+          const succeeded = r.accounts_succeeded ?? r.results.filter((x) => x.ok).length;
+          const failed = r.accounts_failed ?? r.results.length - succeeded;
+          toast(`Broadcast submitted: ${succeeded} succeeded, ${failed} failed`, failed ? "err" : "ok");
+          return;
+        }
         const chosen = connectedAccounts.find((a) => a.id === targetAccount);
-        const acctText = targetAccount === "all" ? "on ALL accounts" : chosen ? `[${chosen.label}]` : "";
-        toast(`${side === "B" ? "Buy" : "Sell"} order sent ${acctText} · ${r.qty} × ${req.label}`);
+        const acctText = chosen ? `[${chosen.label}]` : "";
+        toast(`${side === "B" ? "Buy" : "Sell"} order sent ${acctText} · ${r.qty ?? units} × ${req.label}`);
       }
       closeTicket();
     } catch (e) {
@@ -139,7 +147,7 @@ function Ticket({ req }: { req: TicketReq }) {
                 id="t-acct"
                 className="select"
                 value={targetAccount}
-                onChange={(e) => setTargetAccount(e.target.value)}
+                onChange={(e) => { setTargetAccount(e.target.value); setBroadcastResults(null); }}
                 style={{ width: "100%", padding: "7px 10px", fontSize: 13, fontWeight: 550 }}
               >
                 {connectedAccounts.map((a) => (
@@ -234,9 +242,30 @@ function Ticket({ req }: { req: TicketReq }) {
             <span>Approx. value</span>
             <b>{value > 0 ? rupees(value) : "–"}</b>
           </div>
+          {broadcastResults && (
+            <div className="notice" role="status" aria-live="polite">
+              <b>Per-account submission results</b>
+              <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+                {broadcastResults.map((result) => {
+                  const account = connectedAccounts.find((a) => a.id === result.account_id);
+                  return (
+                    <div key={result.account_id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                      <span>{account?.label ?? result.account_id}</span>
+                      <span style={{ textAlign: "right" }}>
+                        <b style={{ color: result.ok ? "var(--up)" : "var(--down)" }}>{result.ok ? "Submitted" : "Failed"}</b>
+                        {result.order_id && <span className="hint" style={{ display: "block" }}>Order: {result.order_id}</span>}
+                        {result.error && <span className="hint" style={{ display: "block", color: "var(--down)" }}>{result.error}</span>}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <span className="hint" style={{ display: "block", marginTop: 8 }}>Do not resubmit to retry a failed or uncertain account. Check that account’s broker order book first.</span>
+            </div>
+          )}
           {(error || problem) && <div className="err" role="alert">{error ?? problem}</div>}
-          <button className={`btn ${side === "B" ? "buy" : "sell"}`} style={{ height: 38 }} disabled={busy || !!problem} onClick={submit}>
-            {busy ? "Sending…" : m ? "Save changes" : side === "B" ? "Buy" : "Sell"}
+          <button className={`btn ${side === "B" ? "buy" : "sell"}`} style={{ height: 38 }} disabled={busy || !!problem || !!broadcastResults} onClick={submit}>
+            {busy ? "Sending…" : broadcastResults ? "Broadcast submitted" : m ? "Save changes" : side === "B" ? "Buy" : "Sell"}
           </button>
           <span className="hint" style={{ textAlign: "center" }}>
             {sess?.mode === "live"
