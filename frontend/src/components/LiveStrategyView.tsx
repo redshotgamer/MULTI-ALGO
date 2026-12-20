@@ -49,6 +49,19 @@ export function Live({ st }: { st: RunState }) {
   return (
     <div className="live stack">
       {st.halt && <div className="notice bad" role="alert"><b>Action required.</b> {st.halt}</div>}
+      {st.accounts && st.accounts.length > 0 && (
+        <div className="panel-b" style={{ background: "var(--raised)", borderRadius: 6 }}>
+          <b>Per-account strategy status</b>
+          <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+            {st.accounts.map((account) => (
+              <div key={account.account_id} className="row wrap justify-between align-center" style={{ borderBottom: "1px solid var(--line)", paddingBottom: 6 }}>
+                <span><b>{account.account_label || account.account_id}</b>{account.halt ? <small className="muted"> · {account.halt}</small> : null}</span>
+                <span className={account.status === "halted" || account.status === "failed" ? "chip down" : "chip up"}>{account.status}{account.paused ? " · paused" : ""}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <dl className="kv">
         <dt>Status</dt><dd style={{ fontWeight: 600 }}>{STATUS_TEXT[st.status] ?? st.status}{st.paused ? " · new entries paused" : ""}</dd>
         {st.account_label && <><dt>Account</dt><dd><b>{st.account_label}</b></dd></>}
