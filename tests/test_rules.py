@@ -576,5 +576,6 @@ def test_all_account_strategy_start_requires_connected_gateways(w):
     spec = tmpl("straddle")
     sid = w.store.save_strategy(None, spec["name"], spec)
     w.trading._all_gws = lambda: {}
+    w.eng.account_ids_provider = lambda: []
     with pytest.raises(RuntimeError, match="No connected accounts"):
         w.eng.start(sid, threaded=False, account_id="all")
