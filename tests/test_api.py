@@ -473,6 +473,7 @@ def test_all_connected_accounts_broadcast_uses_same_quantity_and_keeps_partial_r
     svc.accounts = {
         "angel-a": {"id": "angel-a", "label": "Angel A", "broker": "angelone"},
         "angel-b": {"id": "angel-b", "label": "Angel B", "broker": "angelone"},
+        "legacy-kotak": {"id": "legacy-kotak", "label": "Legacy Kotak", "broker": "kotak"},
     }
     submitted = []
 
@@ -490,6 +491,7 @@ def test_all_connected_accounts_broadcast_uses_same_quantity_and_keeps_partial_r
     }).json()
 
     assert [(aid, qty) for aid, qty, _, _, _ in submitted] == [("angel-a", 25), ("angel-b", 25)]
+    assert "legacy-kotak" not in [aid for aid, *_ in submitted]
     assert response["ok"] is False and response["partial"] is True
     assert response["accounts_succeeded"] == 1 and response["accounts_failed"] == 1
     assert response["results"][0]["order_id"] == "order-a"
@@ -532,3 +534,28 @@ def test_all_connected_accounts_broadcast_idempotency_reuses_entire_result(env, 
     duplicate_response = c.post("/api/orders", json=body).json()
     assert first_response == duplicate_response
     assert calls == ["angel-a", "angel-b"]
+
+
+
+def test_all_connected_accounts_broadcast_reports_derivative_units_not_lots(env, monkeypatch):
+    svc, c = env
+    login(c)
+    svc.accounts = {
+        "angel-a": {"id": "angel-a", "label": "Angel A", "broker": "angelone"},
+        "angel-b": {"id": "angel-b", "label": "Angel B", "broker": "angelone"},
+    }
+    submitted = []
+
+    def fake_place(ticket, account_id=None):
+        submitted.append((account_id, ticket.lots))
+        return {"order_id": f"order-{account_id}", "qty": ticket.lots * 75, "account_id": account_id}
+
+    monkeypatch.setattr(svc.trading, "place", fake_place)
+    key = first(svc, "NIFTY 24250 CE").key
+    response = c.post("/api/orders", json={
+        "key": key, "side": "B", "lots": 2, "product": "NRML",
+        "order_type": "MKT", "account_id": "all", "client_id": "broadcast-lots-1",
+    }).json()
+
+    assert submitted == [("angel-a", 2), ("angel-b", 2)]
+    assert response["qty_per_account"] == 150
