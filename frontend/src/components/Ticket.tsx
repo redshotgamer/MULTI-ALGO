@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
-import { closeTicket, toast, useSession, useTicket, type TicketReq } from "../lib/app";
+import { addBroadcastRecord, closeTicket, toast, useSession, useTicket, type TicketReq } from "../lib/app";
 import { isDerivativeKey, px, rupees, snapToTick, uuid } from "../lib/format";
 import { useQuote, useWant } from "../lib/quotes";
 import { CloseBtn, Drawer } from "./ui";
@@ -105,6 +105,7 @@ function Ticket({ req }: { req: TicketReq }) {
         });
         if (targetAccount === "all" && Array.isArray(r.results)) {
           setBroadcastResults(r.results);
+          addBroadcastRecord({ symbol: req.label, side, quantity: units, order_type: otype, results: r.results.map((result) => ({ ...result, account_label: connectedAccounts.find((a) => a.id === result.account_id)?.label })) });
           const succeeded = r.accounts_succeeded ?? r.results.filter((x) => x.ok).length;
           const failed = r.accounts_failed ?? r.results.length - succeeded;
           toast(`Broadcast submitted: ${succeeded} succeeded, ${failed} failed`, failed ? "err" : "ok");
