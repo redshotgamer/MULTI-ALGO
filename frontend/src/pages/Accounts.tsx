@@ -99,7 +99,6 @@ function ConnectDialog({ a, mode, onClose, onDone }: { a: Account; mode: string;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const needCode = !a.has_totp_secret;
-  const isAngel = a.broker === "angelone";
   const brokerName = "Angel One";
 
   async function submit(e: FormEvent) {
