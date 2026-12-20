@@ -104,7 +104,14 @@ class Services:
         else:
             self._default_session = None
         self.algo = Controller(cfg, self._build_engine, self.session, ip_check=self._ip_problem)
-        self.rules = RuleEngine(self.store, HubMarket(self.hub, self.chain, self.catalog), self.trading, cfg.data_dir, notify=self.alerts.notify)
+        self.rules = RuleEngine(
+            self.store, HubMarket(self.hub, self.chain, self.catalog), self.trading, cfg.data_dir,
+            notify=self.alerts.notify,
+            account_ids_provider=lambda: (
+                list(self.trading.all_gateways().keys()) if self.mode == "sample"
+                else [aid for aid, account in self.accounts.items() if account.get("broker") == "angelone"]
+            ),
+        )
         self.rules.attach(self.hub)
         self._seed_default_strategies()
         self.journal = Journal(self.store, self.trading, self.mode)
