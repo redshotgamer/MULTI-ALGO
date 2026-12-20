@@ -1,8 +1,7 @@
 """
-Saved Kotak Neo accounts.
+Saved Angel One accounts.
 
-You can keep several accounts (your own, a family member's, a student's - each needs their own Kotak API access and their own
-registered static IP) and choose which one the terminal connects to. One account is connected at a time.
+You can keep several Angel One accounts and choose which one the terminal connects to.
 
 Where the secrets live: `data/accounts.enc`, one file, encrypted (Fernet: AES-128-CBC + HMAC) with a key derived from your
 DASHBOARD_PASSWORD (scrypt + a random salt). That protects the file if someone copies or backs up the data folder without
@@ -10,10 +9,10 @@ your .env. It does NOT protect against someone who has both the data folder and 
 computer while the terminal runs - at that point they can read the keys from memory anyway. If you change DASHBOARD_PASSWORD,
 the saved accounts cannot be opened any more and must be added again (the screen tells you so; nothing is deleted).
 
-Secrets (API token, MPIN, TOTP secret) never leave this module in readable form except to the Kotak login itself: the API
+Secrets (API token, MPIN, TOTP secret) never leave this module in readable form except to the Angel One login itself: the API
 returns only masked values and "saved" flags.
 
-An account written in the .env file (NEO_CONSUMER_KEY ...) still works and shows up as a read-only account called ".env file".
+An account written in the .env file using ANGEL_API_KEY, ANGEL_CLIENT_CODE and ANGEL_PIN shows up as a read-only account.
 """
 from __future__ import annotations
 
@@ -31,7 +30,7 @@ from .netip import NetIpError, parse_ips
 
 MAX_ACCOUNTS = 10
 ENV_ID = "env"
-SECRET_FIELDS = ("consumer_key", "mpin", "totp_secret")
+SECRET_FIELDS = ("api_key", "pin", "totp_secret")
 _ENV_NAMES = {"consumer_key": "NEO_CONSUMER_KEY", "mobile": "NEO_MOBILE_NUMBER", "ucc": "NEO_UCC", "mpin": "NEO_MPIN",
               "totp_secret": "NEO_TOTP_SECRET"}
 
@@ -71,9 +70,7 @@ def clean_fields(f: dict[str, Any], *, partial: bool, current: dict[str, Any] | 
     """Validate and normalise. With partial=True, empty secret fields mean 'keep what is saved'."""
     cur = current or {}
     out: dict[str, Any] = {}
-    broker = str(f.get("broker") or cur.get("broker") or "kotak").strip().lower()
-    if broker not in ("kotak", "angelone"):
-        broker = "kotak"
+    broker = "angelone"
     out["broker"] = broker
 
     label = str(f.get("label", "")).strip()
@@ -127,20 +124,7 @@ def clean_fields(f: dict[str, Any], *, partial: bool, current: dict[str, Any] | 
 
         mob = str(f.get("mobile") or cur.get("mobile") or "").strip()
         out["mobile"] = mob
-    else:
-        ck = need("consumer_key", "The API token (consumer key)")
-        if not 8 <= len(ck) <= 300 or re.search(r"\s", ck):
-            raise VaultError("The API token looks wrong: it should be one long piece of text without spaces. Copy it again from the Kotak Neo API dashboard.")
-        out["consumer_key"] = ck
-        out["mobile"] = clean_mobile(need("mobile", "The mobile number"))
-        ucc = need("ucc", "The client ID (UCC)").upper()
-        if not re.fullmatch(r"[A-Z0-9]{2,20}", ucc):
-            raise VaultError("The client ID (UCC) should be letters and digits only, like AB123.")
-        out["ucc"] = ucc
-        mpin = need("mpin", "The MPIN")
-        if not re.fullmatch(r"\d{4,8}", mpin):
-            raise VaultError("The MPIN should be 4 to 8 digits (Kotak MPINs are 6 digits).")
-        out["mpin"] = mpin
+
 
     ts = re.sub(r"\s", "", str(f.get("totp_secret", ""))).upper()
     if f.get("clear_totp_secret"):
@@ -315,33 +299,6 @@ class AccountVault:
     def _env_accounts(self) -> list[dict[str, Any]]:
         e = self.env
         out = []
-        vals1 = {k: str(e.get(n, "") or "").strip() for k, n in _ENV_NAMES.items()}
-        if all(vals1[k] for k in ("consumer_key", "mobile", "ucc", "mpin")):
-            out.append({"id": ENV_ID, "broker": "kotak", "label": ".env file", **vals1, "ucc": vals1["ucc"].upper(), "static_ip": "", "source": "env"})
-
-        for idx in range(2, 10):
-            for pfx in (f"NEO_{idx}_", f"NEO_ACCOUNT_{idx}_", f"ACCOUNT_{idx}_"):
-                ck = str(e.get(f"{pfx}CONSUMER_KEY", "") or "").strip()
-                mob = str(e.get(f"{pfx}MOBILE_NUMBER", "") or e.get(f"{pfx}MOBILE", "") or "").strip()
-                ucc = str(e.get(f"{pfx}UCC", "") or "").strip()
-                mpin = str(e.get(f"{pfx}MPIN", "") or "").strip()
-                totp_sec = str(e.get(f"{pfx}TOTP_SECRET", "") or "").strip()
-                lbl = str(e.get(f"{pfx}LABEL", "") or f"Account {idx} (.env)").strip()
-                if ck and mob and ucc and mpin:
-                    out.append({
-                        "id": f"env_{idx}",
-                        "broker": "kotak",
-                        "label": lbl,
-                        "consumer_key": ck,
-                        "mobile": mob,
-                        "ucc": ucc.upper(),
-                        "mpin": mpin,
-                        "totp_secret": totp_sec,
-                        "static_ip": "",
-                        "source": "env"
-                    })
-                    break
-
         # Angel One accounts in environment
         angel_key = str(e.get("ANGEL_API_KEY", "") or "").strip()
         angel_code = str(e.get("ANGEL_CLIENT_CODE", "") or e.get("ANGEL_USER_ID", "") or "").strip().upper()
@@ -416,7 +373,7 @@ class AccountVault:
         c_set = set(connected_ids) if connected_ids is not None else ({connected_id} if connected_id else set())
         out = []
         for a in self._all():
-            broker = a.get("broker", "kotak")
+            broker = "angelone"
             token_val = a.get("api_key") or a.get("consumer_key", "")
             ucc_val = a.get("client_code") or a.get("ucc", "")
             out.append({
@@ -425,7 +382,7 @@ class AccountVault:
                 "label": a["label"],
                 "source": a["source"],
                 "ucc": mask_ucc(ucc_val),
-                "mobile": mask_mobile(a.get("mobile", "")) if broker == "kotak" and a.get("mobile") else "",
+                "mobile": mask_mobile(a.get("mobile", "")) if False and a.get("mobile") else "",
                 "token": _tail(token_val, 4),
                 "has_mpin": bool(a.get("pin") or a.get("mpin")),
                 "has_totp_secret": bool(a.get("totp_secret")),
@@ -445,7 +402,7 @@ class AccountVault:
     def creds(self, account_id: str) -> dict[str, str]:
         """The values the broker login reads."""
         a = self.get(account_id)
-        broker = a.get("broker", "kotak")
+        broker = "angelone"
         if broker == "angelone":
             return {
                 "broker": "angelone",
@@ -455,12 +412,11 @@ class AccountVault:
                 "ANGEL_TOTP_SECRET": a.get("totp_secret", "")
             }
         return {
-            "broker": "kotak",
-            "NEO_CONSUMER_KEY": a["consumer_key"],
-            "NEO_MOBILE_NUMBER": a["mobile"],
-            "NEO_UCC": a["ucc"],
-            "NEO_MPIN": a["mpin"],
-            "NEO_TOTP_SECRET": a.get("totp_secret", "")
+            "broker": "angelone",
+            "ANGEL_API_KEY": a.get("api_key") or a.get("consumer_key", ""),
+            "ANGEL_CLIENT_CODE": a.get("client_code") or a.get("ucc", ""),
+            "ANGEL_PIN": a.get("pin") or a.get("mpin", ""),
+            "ANGEL_TOTP_SECRET": a.get("totp_secret", "")
         }
 
     def journal_namespace(self, account_id: str, mode: str) -> str:
