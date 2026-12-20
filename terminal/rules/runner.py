@@ -956,8 +956,10 @@ class RunnerGroup:
         snaps = {aid: r.snapshot() for aid, r in self.runners.items()}
         first = next(iter(snaps.values()))
         states = [s.get("status", "unknown") for s in snaps.values()]
-        if any(s == "halted" for s in states) or self.failures:
+        if any(s == "halted" for s in states):
             status = "halted"
+        elif self.failures:
+            status = "watching" if any(s == "watching" for s in states) else "waiting"
         elif all(s in ("done", "stopped") for s in states):
             status = "done"
         elif any(s == "watching" for s in states):
