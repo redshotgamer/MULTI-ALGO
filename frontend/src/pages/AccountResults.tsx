@@ -84,15 +84,15 @@ export function AccountResults() {
               </div>
               {tab === "orders" ? (
                 account.orders.length ? (
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="data-table" style={{ width: "100%", minWidth: 680 }}>
-                      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Filled</th><th>Type</th><th>Status</th><th>Order ID</th></tr></thead>
+                  <div className="tscroll">
+                    <table className="t" style={{ minWidth: 680 }}>
+                      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th className="num">Qty</th><th className="num">Filled</th><th>Type</th><th>Status</th><th>Order ID</th></tr></thead>
                       <tbody>{account.orders.map((order) => (
-                        <tr key={order.id}>
-                          <td>{shortTime(order.time)}</td><td><b>{order.label || order.symbol}</b></td>
-                          <td className={order.side === "B" ? "up" : "down"}>{order.side === "B" ? "BUY" : "SELL"}</td>
-                          <td>{order.qty}</td><td>{order.filled}</td><td>{order.order_type}</td>
-                          <td>{order.status || dash}</td><td className="hint">{order.id}</td>
+                        <tr key={order.id} className={order.status === "CANCELLED" || order.status === "REJECTED" ? "dim" : ""}>
+                          <td className="muted">{shortTime(order.time)}</td><td><b>{order.label || order.symbol}</b></td>
+                          <td><span className={`chip ${order.side === "B" ? "buy" : "sell"}`}>{order.side === "B" ? "Buy" : "Sell"}</span></td>
+                          <td className="num">{order.qty}</td><td className="num">{order.filled}</td><td>{order.order_type}</td>
+                          <td>{order.status || dash}{order.reason && <div className="hint">{order.reason}</div>}</td><td className="muted">{order.id}</td>
                         </tr>
                       ))}</tbody>
                     </table>
@@ -100,14 +100,14 @@ export function AccountResults() {
                 ) : <div className="hint" style={{ padding: "8px 14px 14px" }}>No orders returned for this account.</div>
               ) : (
                 account.trades.length ? (
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="data-table" style={{ width: "100%", minWidth: 600 }}>
-                      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>Order ID</th></tr></thead>
-                      <tbody>{account.trades.map((trade) => (
-                        <tr key={trade.trade_id}>
-                          <td>{shortTime(trade.time)}</td><td><b>{trade.label || trade.symbol}</b></td>
-                          <td className={trade.side === "B" ? "up" : "down"}>{trade.side === "B" ? "BUY" : "SELL"}</td>
-                          <td>{trade.qty}</td><td>{px(trade.price)}</td><td className="hint">{trade.order_id}</td>
+                  <div className="tscroll">
+                    <table className="t" style={{ minWidth: 600 }}>
+                      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th className="num">Qty</th><th className="num">Price</th><th>Order ID</th></tr></thead>
+                      <tbody>{account.trades.map((trade, index) => (
+                        <tr key={trade.trade_id || trade.order_id + index}>
+                          <td className="muted">{shortTime(trade.time)}</td><td><b>{trade.label || trade.symbol}</b></td>
+                          <td><span className={`chip ${trade.side === "B" ? "buy" : "sell"}`}>{trade.side === "B" ? "Buy" : "Sell"}</span></td>
+                          <td className="num">{trade.qty}</td><td className="num">{px(trade.price)}</td><td className="muted">{trade.order_id}</td>
                         </tr>
                       ))}</tbody>
                     </table>
