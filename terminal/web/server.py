@@ -595,22 +595,28 @@ def create_app(svc: Services, password: str) -> FastAPI:
     def place(body: OrderIn):
         def go():
             now = time.time()
-            for k in [k for k, (t, _) in recent_orders.items() if now - t > 120]:
-                recent_orders.pop(k, None)
-            if body.client_id and body.client_id in recent_orders:          # a double-click / retry: same answer, no 2nd order
-                return recent_orders[body.client_id][1]
             with order_lock:
+                # Check and reserve the idempotency key while holding the same lock as
+                # broker submission. Checking before the lock lets two simultaneous
+                # requests both pass and place duplicate orders.
+                for k in [k for k, (created, _) in recent_orders.items() if now - created > 120]:
+                    recent_orders.pop(k, None)
+                if body.client_id and body.client_id in recent_orders:
+                    return recent_orders[body.client_id][1]
                 target = body.account_id.strip() if body.account_id and body.account_id.strip() != "default" else None
                 if target == "all":
                     # Broadcast the exact same validated ticket quantity to every connected account.
                     # Keep each result independent: one broker rejection must not hide successful submissions.
                     results = []
-                    aids = list(svc.accounts.keys())
+                    # Only Angel One accounts are eligible for this broadcast. This
+                    # remains safe while legacy broker records may still exist.
+                    aids = [aid for aid, account in svc.accounts.items() if account.get("broker") == "angelone"]
                     if not aids:
-                        raise OrderError("No connected accounts. Connect at least one Angel One account first.")
+                        raise OrderError("No connected Angel One accounts. Connect at least one Angel One account first.")
+                    t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
+                                    body.price, body.trigger, body.validity)
+                    _, broadcast_qty, _ = svc.trading.validate(t)
                     for aid in aids:
-                        t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
-                                        body.price, body.trigger, body.validity)
                         try:
                             res = svc.trading.place(t, account_id=aid)
                             results.append({"account_id": aid, "ok": True, **res})
@@ -620,16 +626,16 @@ def create_app(svc: Services, password: str) -> FastAPI:
                     failed = [r for r in results if not r["ok"]]
                     out = {"ok": bool(succeeded) and not failed, "partial": bool(succeeded) and bool(failed),
                            "results": results, "order_id": succeeded[0]["order_id"] if len(succeeded) == 1 else "",
-                           "qty_per_account": body.qty if body.qty else body.lots,
+                           "qty_per_account": broadcast_qty,
                            "accounts_succeeded": len(succeeded), "accounts_failed": len(failed)}
                 else:
                     t = OrderTicket(body.key, body.side, body.lots, body.qty, body.product, body.order_type,
                                     body.price, body.trigger, body.validity)
                     res = svc.trading.place(t, account_id=target)
                     out = {"ok": True, **res}
-            if body.client_id:
-                recent_orders[body.client_id] = (now, out)
-            return out
+                if body.client_id:
+                    recent_orders[body.client_id] = (now, out)
+                return out
         return safe(go)
 
     @app.put("/api/orders/{order_id}", dependencies=[Depends(guard)])
