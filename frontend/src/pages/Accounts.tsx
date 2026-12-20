@@ -19,7 +19,7 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
 function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState<AccountForm>({
     ...emptyForm(),
-    broker: edit?.broker ?? "kotak",
+    broker: "angelone",
     label: edit?.label ?? "",
     static_ip: edit?.static_ip ?? "",
     ucc: edit?.ucc ?? "",
@@ -31,7 +31,6 @@ function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClos
   const set = (p: Partial<AccountForm>) => setF({ ...f, ...p });
   const secretType = show ? "text" : "password";
   const kept = (saved: boolean) => (edit && saved ? "Saved. Leave empty to keep it." : "");
-  const isAngel = (f.broker || "kotak") === "angelone";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -49,7 +48,7 @@ function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClos
     }
   }
 
-  const brokerName = isAngel ? "Angel One" : "Kotak Neo";
+  const brokerName = "Angel One";
 
   return (
     <Modal title={edit ? `Edit “${edit.label}” (${brokerName})` : `Add an Account (${brokerName})`} onClose={() => !busy && onClose()} footer={
@@ -59,70 +58,22 @@ function AccountDialog({ edit, onClose, onDone }: { edit: Account | null; onClos
       </>
     }>
       <form id="acct-form" className="stack" onSubmit={submit} autoComplete="off">
-        {/* Broker Selector */}
-        <div className="field">
-          <label>Broker Platform</label>
-          <div className="seg full">
-            <button
-              type="button"
-              disabled={!!edit}
-              aria-pressed={!isAngel}
-              onClick={() => set({ broker: "kotak" })}
-            >
-              Kotak Neo
-            </button>
-            <button
-              type="button"
-              disabled={!!edit}
-              aria-pressed={isAngel}
-              onClick={() => set({ broker: "angelone" })}
-            >
-              Angel One (SmartAPI)
-            </button>
-          </div>
-          <span className="hint">
-            {isAngel
-              ? "Connect your Angel One account using SmartAPI credentials."
-              : "Connect your Kotak Neo account using Neo API credentials."}
-          </span>
-        </div>
-
-        <Field id="a-label" label="Account name" hint="Only for you, to tell accounts apart. For example: Angel One, Kotak Main, Account 2.">
+        <Field id="a-label" label="Account name" hint="Only for you, to tell accounts apart. For example: Main account, Account 2.">
           <input id="a-label" className="input" maxLength={40} value={f.label} onChange={(e) => set({ label: e.target.value })} autoFocus />
         </Field>
 
-        {isAngel ? (
-          <>
-            <Field id="a-apikey" label="Angel One API Key" hint={kept(true) || "Your SmartAPI App API Key from smartapi.angelbroking.com"}>
-              <input id="a-apikey" className="input" type={secretType} autoComplete="off" spellCheck={false} value={f.api_key} onChange={(e) => set({ api_key: e.target.value, consumer_key: e.target.value })} />
+        <Field id="a-apikey" label="Angel One API Key" hint={kept(true) || "Your SmartAPI App API Key from smartapi.angelbroking.com"}>
+              <input id="a-apikey" className="input" type={secretType} autoComplete="off" spellCheck={false} value={f.api_key} onChange={(e) => set({ api_key: e.target.value })} />
             </Field>
             <div className="form-grid">
               <Field id="a-ccode" label="Client Code (User ID)" hint={edit ? "Cannot be changed." : "Your Angel One Client Code, e.g. A123456"}>
-                <input id="a-ccode" className="input" autoComplete="off" spellCheck={false} maxLength={20} value={edit ? edit.ucc : f.client_code} disabled={!!edit} onChange={(e) => set({ client_code: e.target.value.toUpperCase(), ucc: e.target.value.toUpperCase() })} />
+                <input id="a-ccode" className="input" autoComplete="off" spellCheck={false} maxLength={20} value={edit ? edit.ucc : f.client_code} disabled={!!edit} onChange={(e) => set({ client_code: e.target.value.toUpperCase() })} />
               </Field>
               <Field id="a-pin" label="Trading PIN" hint={kept(edit?.has_mpin ?? false) || "Your 4-digit Angel One MPIN / PIN."}>
-                <input id="a-pin" className="input num" type={secretType} inputMode="numeric" autoComplete="off" maxLength={8} value={f.pin} onChange={(e) => set({ pin: e.target.value.replace(/\D/g, ""), mpin: e.target.value.replace(/\D/g, "") })} />
+                <input id="a-pin" className="input num" type={secretType} inputMode="numeric" autoComplete="off" maxLength={8} value={f.pin} onChange={(e) => set({ pin: e.target.value.replace(/\D/g, "") })} />
               </Field>
             </div>
-          </>
-        ) : (
-          <>
-            <Field id="a-key" label="API token (consumer key)" hint={kept(true) || "The token Kotak gave you for API trading. Paste it as it is."}>
-              <input id="a-key" className="input" type={secretType} autoComplete="off" spellCheck={false} value={f.consumer_key} onChange={(e) => set({ consumer_key: e.target.value })} />
-            </Field>
-            <div className="form-grid">
-              <Field id="a-ucc" label="Client ID (UCC)" hint={edit ? "Cannot be changed. Add a new account for another client ID." : "Your Kotak client code."}>
-                <input id="a-ucc" className="input" autoComplete="off" spellCheck={false} maxLength={20} value={edit ? edit.ucc : f.ucc} disabled={!!edit} onChange={(e) => set({ ucc: e.target.value })} />
-              </Field>
-              <Field id="a-mob" label="Mobile number" hint={edit ? `${edit.mobile}. Leave empty to keep it.` : "The number registered with Kotak, 10 digits."}>
-                <input id="a-mob" className="input" inputMode="tel" autoComplete="off" maxLength={20} placeholder="+91" value={f.mobile} onChange={(e) => set({ mobile: e.target.value })} />
-              </Field>
-            </div>
-            <Field id="a-mpin" label="MPIN" hint={kept(edit?.has_mpin ?? false) || "Your Kotak MPIN (usually 6 digits)."}>
-              <input id="a-mpin" className="input num" type={secretType} inputMode="numeric" autoComplete="off" maxLength={8} value={f.mpin} onChange={(e) => set({ mpin: e.target.value.replace(/\D/g, "") })} />
-            </Field>
-          </>
-        )}
+
 
         <Field id="a-totp" label="TOTP secret (optional)" hint={<>{kept(edit?.has_totp_secret ?? false)} {" "}
           With it, the terminal makes the daily 6-digit code itself and you do not type it. <b>Anyone who gets this file and your dashboard password can then log in as you.</b> Leave empty to type the code each morning (safer).</>}>
@@ -148,8 +99,7 @@ function ConnectDialog({ a, mode, onClose, onDone }: { a: Account; mode: string;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const needCode = !a.has_totp_secret;
-  const isAngel = a.broker === "angelone";
-  const brokerName = isAngel ? "Angel One" : "Kotak Neo";
+  const brokerName = "Angel One";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -219,7 +169,7 @@ export function AccountsPanel() {
 
   return (
     <section className="panel" style={{ marginBottom: 12 }}>
-      <div className="panel-h">Trading Accounts (Kotak Neo &amp; Angel One)</div>
+      <div className="panel-h">Trading Accounts (Angel One)</div>
       <div className="panel-b stack">
         {error && !data && <div className="notice bad">{error}</div>}
         {data && !data.readable && <div className="notice bad" role="alert">{data.problem}</div>}
@@ -241,14 +191,14 @@ export function AccountsPanel() {
                       fontWeight: 700,
                     }}
                   >
-                    {isAngel ? "Angel One" : "Kotak Neo"}
+                    Angel One
                   </span>
                   {a.connected && <span className="chip up">Connected</span>}
                   {a.default && <span className="chip flat">Default</span>}
                   {a.source === "env" && <span className="chip flat">From .env file</span>}
                 </div>
                 <div className="acct-sub">
-                  Client ID {a.ucc} · {isAngel ? `API Key ••••${a.token}` : `${a.mobile ? `${a.mobile} · ` : ""}token ${a.token}`}
+                  Client ID {a.ucc} · {`API Key ••••${a.token}`}
                   {" · "}{a.has_totp_secret ? "TOTP secret saved" : "type the code each time"}
                   {a.static_ip ? ` · IP ${a.static_ip}` : ""}
                 </div>
@@ -264,10 +214,10 @@ export function AccountsPanel() {
             </div>
           );
         })}
-        {data && !rows.length && data.readable && <p className="hint">No account saved yet. Add your Kotak Neo or Angel One account to connect to your own prices and orders.</p>}
+        {data && !rows.length && data.readable && <p className="hint">No account saved yet. Add your Angel One account to connect to your own prices and orders.</p>}
         <div className="row wrap">
           <button className="btn" disabled={!data?.readable} onClick={() => setDlg({ kind: "add" })}>+ Add an account</button>
-          <span className="hint">You can save several accounts (Kotak Neo and/or Angel One) and connect them simultaneously. When punching orders, you can select which account to trade on.</span>
+          <span className="hint">You can save several accounts (Angel One) and connect them simultaneously. When punching orders, you can select which account to trade on.</span>
         </div>
         <p className="hint">Details are saved on this computer only, encrypted with your dashboard password, and are never shown again after saving. Each account keeps its own trade journal. Switching accounts is blocked while a strategy or the Algo is running. Positions stay open at the broker when you disconnect.</p>
         {s?.mode === "live" && <div className="notice warn">LIVE mode: double-check which account you connect. Orders will be real.</div>}
@@ -283,7 +233,7 @@ export function AccountsPanel() {
             <button className="btn danger solid" disabled={busy} onClick={() => run(() => disconnectBroker(dlg.a.id), "Disconnected")}>Disconnect</button>
           </>
         }>
-          <p>The terminal logs out of {dlg.a.broker === "angelone" ? "Angel One" : "Kotak"} for <b>{dlg.a.label}</b>. <b>Positions and orders stay as they are at the broker</b>; this terminal just stops watching them. It is refused while a strategy or the Algo is running.</p>
+          <p>The terminal logs out of Angel One for <b>{dlg.a.label}</b>. <b>Positions and orders stay as they are at the broker</b>; this terminal just stops watching them. It is refused while a strategy or the Algo is running.</p>
         </Modal>
       )}
       {dlg?.kind === "delete" && (
