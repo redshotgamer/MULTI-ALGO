@@ -639,20 +639,20 @@ def create_app(svc: Services, password: str) -> FastAPI:
         return safe(go)
 
     @app.put("/api/orders/{order_id}", dependencies=[Depends(guard)])
-    def modify(order_id: str, body: ModifyIn):
+    def modify(order_id: str, body: ModifyIn, account_id: str = ""):
         def go():
             with order_lock:
                 svc.trading.modify(order_id, order_type=body.order_type, lots=body.lots, qty=body.qty, price=body.price,
-                                   trigger=body.trigger, validity=body.validity)
-            return {"ok": True}
+                                   trigger=body.trigger, validity=body.validity, account_id=account_id.strip() or None)
+            return {"ok": True, "order_id": order_id, "account_id": account_id.strip()}
         return safe(go)
 
     @app.delete("/api/orders/{order_id}", dependencies=[Depends(guard)])
-    def cancel(order_id: str):
+    def cancel(order_id: str, account_id: str = ""):
         def go():
             with order_lock:
-                svc.trading.cancel(order_id)
-            return {"ok": True}
+                svc.trading.cancel(order_id, account_id=account_id.strip() or None)
+            return {"ok": True, "order_id": order_id, "account_id": account_id.strip()}
         return safe(go)
 
     @app.post("/api/squareoff/preview", dependencies=[Depends(guard)])
