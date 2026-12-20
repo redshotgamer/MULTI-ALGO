@@ -218,7 +218,7 @@ class Runner:
         self.sid, self.s, self.env = sid, spec, env
         self.account_id = (account_id or getattr(spec, "account_id", "") or "").strip()
         self.m, self.book, self.trading = env.market, env.book, env.trading
-        self.owner = f"rules:{sid}"
+        self.owner = f"rules:{sid}:{self.account_id or "default"}"
         self.tag = _tag(spec.name)
         self.status = "starting"                    # starting | waiting | watching | done | halted | stopped
         self.paused = False
@@ -920,6 +920,77 @@ class Runner:
 
 
 # ----------------------------------------------------------------------------------------- manager
+
+class RunnerGroup:
+    """One strategy signal engine per account, with independent broker positions and exits."""
+
+    def __init__(self, sid: int, runners: dict[str, Runner], failures: dict[str, str] | None = None) -> None:
+        self.sid = sid
+        self.runners = runners
+        self.failures = failures or {}
+
+    @property
+    def active(self) -> bool:
+        return any(r.active for r in self.runners.values())
+
+    def pause(self) -> None:
+        for r in self.runners.values():
+            if r.active:
+                r.pause()
+
+    def resume(self) -> None:
+        for r in self.runners.values():
+            if r.active:
+                r.resume()
+
+    def stop(self) -> None:
+        for r in self.runners.values():
+            if r.active:
+                r.stop()
+
+    def kill(self, why: str = "Stopped by Stop-all") -> None:
+        for r in self.runners.values():
+            r.kill(why)
+
+    def snapshot(self) -> dict:
+        snaps = {aid: r.snapshot() for aid, r in self.runners.items()}
+        first = next(iter(snaps.values()))
+        states = [s.get("status", "unknown") for s in snaps.values()]
+        if any(s == "halted" for s in states) or self.failures:
+            status = "halted"
+        elif all(s in ("done", "stopped") for s in states):
+            status = "done"
+        elif any(s == "watching" for s in states):
+            status = "watching"
+        else:
+            status = "waiting"
+        accounts, positions, logs = [], [], []
+        realised = unrealised = 0.0
+        for aid, snap in snaps.items():
+            label = snap.get("account_label") or aid
+            accounts.append({"account_id": aid, "account_label": label, "status": snap.get("status"),
+                             "paused": snap.get("paused", False), "halt": snap.get("halt", ""),
+                             "message": snap.get("message", ""), "pnl": snap.get("pnl", {})})
+            positions.extend({**pos, "account_id": aid, "account_label": label} for pos in snap.get("positions", []))
+            logs.extend({**entry, "account_id": aid, "account_label": label} for entry in snap.get("log", []))
+            realised += float(snap.get("pnl", {}).get("realised", 0) or 0)
+            unrealised += float(snap.get("pnl", {}).get("unrealised", 0) or 0)
+        for aid, error in self.failures.items():
+            accounts.append({"account_id": aid, "account_label": aid, "status": "failed",
+                             "paused": False, "halt": error, "message": error, "pnl": {}})
+        out = dict(first)
+        out.update({"status": status, "account_id": "all", "account_label": "All Connected Accounts",
+                    "accounts": accounts, "positions": positions,
+                    "pnl": {"realised": round(realised, 2), "unrealised": round(unrealised, 2),
+                            "total": round(realised + unrealised, 2)},
+                    "entries_done": sum(int(s.get("entries_done", 0) or 0) for s in snaps.values()),
+                    "max_entries": sum(int(s.get("max_entries", 0) or 0) for s in snaps.values()),
+                    "log": sorted(logs, key=lambda e: e.get("t", ""))[-80:],
+                    "halt": "; ".join(f"{aid}: {msg}" for aid, msg in self.failures.items()) or
+                            "; ".join(f"{a['account_label']}: {a['halt']}" for a in accounts if a.get("halt"))})
+        return out
+
+
 class RuleEngine:
     """Owns the shared candle book and one Runner per started strategy."""
 
@@ -967,7 +1038,27 @@ class RuleEngine:
             old = self.runners.get(sid)
             if old and old.active:
                 raise RuntimeError("This strategy is already running")
-            self.trading.gateway(target_aid or None)                         # raises if target account not connected
+            if target_aid == "all":
+                account_ids = list(self.trading.all_gateways().keys())
+                if not account_ids:
+                    raise RuntimeError("No connected accounts. Connect at least one broker account first.")
+                started: dict[str, Runner] = {}
+                failures: dict[str, str] = {}
+                for aid in account_ids:
+                    try:
+                        self.trading.gateway(aid)
+                        child = make_runner(sid, spec, self.env, account_id=aid)
+                        child.start(threaded)
+                        started[aid] = child
+                    except Exception as exc:
+                        failures[aid] = f"{type(exc).__name__}: {str(exc)[:180]}"
+                if not started:
+                    detail = "; ".join(f"{aid}: {err}" for aid, err in failures.items())
+                    raise RuntimeError("Could not start the strategy on any connected account. " + detail)
+                group = RunnerGroup(sid, started, failures)
+                self.runners[sid] = group
+                return group
+            self.trading.gateway(target_aid or None)
             r = make_runner(sid, spec, self.env, account_id=target_aid)
             r.start(threaded)
             self.runners[sid] = r
