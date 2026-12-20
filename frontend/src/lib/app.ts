@@ -119,6 +119,25 @@ export function toast(text: string, kind: Toast["kind"] = "ok", ms = 4500) {
 }
 export const useToasts = () => useStore(toasts);
 
+// ---------------------------------------------------------------- per-account broadcast history
+export interface BroadcastAccountResult { account_id: string; account_label?: string; ok: boolean; order_id?: string; error?: string; }
+export interface BroadcastRecord { id: string; created_at: number; symbol: string; side: "B" | "S"; quantity: number; order_type: string; results: BroadcastAccountResult[]; }
+function readBroadcastHistory(): BroadcastRecord[] {
+  try { const raw = localStorage.getItem("ge-broadcast-history"); const parsed = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed.slice(0, 100) : []; }
+  catch { return []; }
+}
+export const broadcastHistory = createStore<BroadcastRecord[]>(readBroadcastHistory());
+export function addBroadcastRecord(record: Omit<BroadcastRecord, "id" | "created_at">) {
+  const next = [{ ...record, id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8), created_at: Date.now() }, ...broadcastHistory.get()].slice(0, 100);
+  broadcastHistory.set(next);
+  try { localStorage.setItem("ge-broadcast-history", JSON.stringify(next)); } catch { /* ignore */ }
+}
+export function clearBroadcastHistory() {
+  broadcastHistory.set([]);
+  try { localStorage.removeItem("ge-broadcast-history"); } catch { /* ignore */ }
+}
+export const useBroadcastHistory = () => useStore(broadcastHistory);
+
 // --------------------------------------------------------------------------------- order ticket
 export interface TicketReq {
   key: string;

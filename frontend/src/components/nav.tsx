@@ -41,7 +41,7 @@ export const NAV: NavGroup[] = [
       { path: "/journal", label: "Trade journal", icon: <IconJournal /> },
     ],
   },
-  { id: "account", group: "Account", home: "/settings", icon: <IconSettings />, items: [{ path: "/settings", label: "Settings", icon: <IconSettings /> }] },
+  { id: "account", group: "Account", home: "/settings", icon: <IconSettings />, items: [{ path: "/settings", label: "Settings", icon: <IconSettings /> }, { path: "/account-results", label: "Per-account results", icon: <IconOrders /> }] },
 ];
 
 /** Is this menu entry the page being shown? (The strategy builders belong to "My strategies".) */
