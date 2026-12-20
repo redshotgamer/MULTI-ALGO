@@ -92,7 +92,7 @@ export function Live({ st }: { st: RunState }) {
             <tbody>
               {st.positions.map((p, i) => (
                 <tr key={i}>
-                  <td>{p.side === "S" ? "Sold" : "Bought"} {p.symbol}</td>
+                  <td>{p.side === "S" ? "Sold" : "Bought"} {p.symbol}{p.account_label && <><br /><small className="muted">{p.account_label}</small></>}</td>
                   <td className="num">{p.qty}</td>
                   <td className="num">{px(p.entry_price)}</td>
                   <td className="num">{px(p.sl)}{p.exchange_sl ? " ⚑" : ""}</td>
