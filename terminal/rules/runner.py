@@ -997,8 +997,10 @@ class RuleEngine:
     """Owns the shared candle book and one Runner per started strategy."""
 
     def __init__(self, store, market: Market, trading, data_dir: str | None = None, sleep: Callable[[float], None] = time.sleep,
-                 notify: Callable[[str, str], None] | None = None) -> None:
+                 notify: Callable[[str, str], None] | None = None,
+                 account_ids_provider: Callable[[], list[str]] | None = None) -> None:
         self.store, self.market, self.trading = store, market, trading
+        self.account_ids_provider = account_ids_provider
         self.book = B.CandleBook()
         self.runners: dict[int, Runner] = {}
         self._dir = Path(data_dir) if data_dir else None
@@ -1041,7 +1043,8 @@ class RuleEngine:
             if old and old.active:
                 raise RuntimeError("This strategy is already running")
             if target_aid == "all":
-                account_ids = list(self.trading.all_gateways().keys())
+                account_ids = (self.account_ids_provider() if self.account_ids_provider
+                               else list(self.trading.all_gateways().keys()))
                 if not account_ids:
                     raise RuntimeError("No connected accounts. Connect at least one broker account first.")
                 started: dict[str, Runner] = {}
