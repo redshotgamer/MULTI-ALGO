@@ -54,6 +54,11 @@ class ConnectIn(BaseModel):
     confirm_live: bool = False
 
 
+class ConnectAllIn(BaseModel):
+    totps: dict[str, str] = Field(default_factory=dict)
+    confirm_live: bool = False
+
+
 class AccountIn(BaseModel):
     broker: Literal["kotak", "angelone"] = "kotak"
     label: str = Field("", max_length=40)
@@ -146,6 +151,7 @@ class PauseIn(BaseModel):
 class AlgoStartIn(BaseModel):
     strategy_id: int | None = None
     confirm_live: bool = False
+    account_id: str = Field("", max_length=100)
 
 
 class StrategyIn(BaseModel):
@@ -348,6 +354,10 @@ def create_app(svc: Services, password: str) -> FastAPI:
             svc.connect(body.totp.strip() or None, body.account_id.strip(), body.confirm_live)
             return {"ok": True}
         return guarded(go)
+
+    @app.post("/api/connect/all", dependencies=[Depends(guard)])
+    def connect_all(body: ConnectAllIn):
+        return guarded(lambda: svc.connect_all(body.totps, body.confirm_live))
 
     @app.post("/api/disconnect", dependencies=[Depends(guard)])
     def disconnect(body: DisconnectIn = DisconnectIn()):
@@ -798,12 +808,18 @@ def create_app(svc: Services, password: str) -> FastAPI:
         def go():
             sid = body.strategy_id if body and body.strategy_id else None
             confirm_live = body.confirm_live if body else False
+            account_id = body.account_id.strip() if body else ""
             if sid is not None:
                 if svc.mode == "live" and not confirm_live:
                     raise RuntimeError("Live mode: confirm that this strategy may place REAL orders")
                 with order_lock:
-                    svc.rules.start(sid)
-                return {"ok": True, "started_id": sid}
+                    runner = svc.rules.start(sid, account_id=account_id)
+                out = {"ok": True, "started_id": sid}
+                if hasattr(runner, "runners"):
+                    out["accounts_started"] = len(runner.runners)
+                    out["accounts_failed"] = len(getattr(runner, "errors", {}))
+                    out["errors"] = getattr(runner, "errors", {})
+                return out
             # If no sid given, start first available valid strategy
             running_ids = svc.rules.running()
             for r in svc.store.list_strategies():
@@ -813,8 +829,13 @@ def create_app(svc: Services, password: str) -> FastAPI:
                         if svc.mode == "live" and not confirm_live:
                             raise RuntimeError("Live mode: confirm that this strategy may place REAL orders")
                         with order_lock:
-                            svc.rules.start(r["id"])
-                        return {"ok": True, "started_id": r["id"]}
+                            runner = svc.rules.start(r["id"], account_id=account_id)
+                        out = {"ok": True, "started_id": r["id"]}
+                        if hasattr(runner, "runners"):
+                            out["accounts_started"] = len(runner.runners)
+                            out["accounts_failed"] = len(getattr(runner, "errors", {}))
+                            out["errors"] = getattr(runner, "errors", {})
+                        return out
             # Fallback to legacy controller if no rules strategies available
             svc.algo.start()
             return {"ok": True}
@@ -917,8 +938,13 @@ def create_app(svc: Services, password: str) -> FastAPI:
             if svc.mode == "live" and not body.confirm_live:
                 raise RuntimeError("Live mode: confirm that this strategy may place REAL orders")
             with order_lock:
-                svc.rules.start(sid, account_id=body.account_id)
-            return {"ok": True}
+                runner = svc.rules.start(sid, account_id=body.account_id)
+            out: dict = {"ok": True}
+            if hasattr(runner, "runners"):
+                out["accounts_started"] = len(runner.runners)
+                out["accounts_failed"] = len(getattr(runner, "errors", {}))
+                out["errors"] = getattr(runner, "errors", {})
+            return out
         return guarded(go)
 
     @app.post("/api/strategies/{sid}/pause", dependencies=[Depends(guard)])

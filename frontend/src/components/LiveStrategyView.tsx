@@ -62,6 +62,24 @@ export function Live({ st }: { st: RunState }) {
           <><dt>Strategy re-execution</dt><dd><b>{st.reexecute_done ?? 0}</b> of <b>{st.reexecute_count ?? 1}</b> full re-entries completed</dd></>
         )}
       </dl>
+      {st.accounts && st.accounts.length > 0 && (
+        <div className="panel-b" style={{ background: "var(--raised)", borderRadius: 6 }}>
+          <div className="lbl" style={{ marginBottom: 6 }}>Per-account execution status</div>
+          <div style={{ display: "grid", gap: 6 }}>
+            {st.accounts.map((acc) => (
+              <div key={acc.account_id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: "13px" }}>
+                <span><b>{acc.account_label}</b>{acc.error && <small className="muted" style={{ color: "var(--down)", marginLeft: 8 }}>{acc.error}</small>}</span>
+                <span className="row" style={{ gap: 8 }}>
+                  <span className={`chip ${acc.error || acc.status === "halted" ? "down" : acc.status === "watching" ? "up" : "flat"}`}>
+                    {acc.error ? "Failed" : (STATUS_TEXT[acc.status] ?? acc.status)}
+                  </span>
+                  {acc.pnl && <b className={pnlClass(acc.pnl.total)}>{signedRupees(acc.pnl.total)}</b>}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {legsLive && <div className="legs-live">{legsLive.map((l) => <LegLine key={l.id} l={l} />)}</div>}
       {st.rules?.map((r) => (
         <div key={r.leg}>
@@ -79,7 +97,7 @@ export function Live({ st }: { st: RunState }) {
             <tbody>
               {st.positions.map((p, i) => (
                 <tr key={i}>
-                  <td>{p.side === "S" ? "Sold" : "Bought"} {p.symbol}</td>
+                  <td>{p.side === "S" ? "Sold" : "Bought"} {p.symbol}{p.account_label ? <small className="muted" style={{ display: "block" }}>{p.account_label}</small> : null}</td>
                   <td className="num">{p.qty}</td>
                   <td className="num">{px(p.entry_price)}</td>
                   <td className="num">{px(p.sl)}{p.exchange_sl ? " ⚑" : ""}</td>

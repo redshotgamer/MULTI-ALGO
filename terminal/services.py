@@ -104,7 +104,8 @@ class Services:
         else:
             self._default_session = None
         self.algo = Controller(cfg, self._build_engine, self.session, ip_check=self._ip_problem)
-        self.rules = RuleEngine(self.store, HubMarket(self.hub, self.chain, self.catalog), self.trading, cfg.data_dir, notify=self.alerts.notify)
+        self.rules = RuleEngine(self.store, HubMarket(self.hub, self.chain, self.catalog), self.trading, cfg.data_dir, notify=self.alerts.notify,
+                                accounts_provider=lambda: self.accounts)
         self.rules.attach(self.hub)
         self._seed_default_strategies()
         self.journal = Journal(self.store, self.trading, self.mode)
@@ -464,6 +465,41 @@ class Services:
             self.store.set("accounts.last", aid)
             self._start_journal_loop()
             log.info("connected to Kotak as '%s' in %s mode (total %d accounts connected)", acct["label"], self.mode, len(self.accounts))
+
+    def connect_all(self, totps: dict[str, str] | None = None, confirm_live: bool = False) -> dict:
+        """Connect all disconnected saved Angel One accounts in one batch.
+        Accounts with saved TOTP secrets auto-generate their code; others use `totps[account_id]` if supplied."""
+        if self.mode == "sample":
+            raise RuntimeError("Sample mode has no broker accounts to connect. Switch to Paper trade first.")
+        totp_map = {str(k): str(v).strip() for k, v in (totps or {}).items() if str(v).strip()}
+        saved = self.vault.public(connected_ids=list(self.accounts.keys()))
+        angel_saved = [a for a in saved if a.get("broker", "angelone") == "angelone"]
+        if not angel_saved:
+            raise RuntimeError("No saved Angel One accounts. Add an account first.")
+        targets = [a for a in angel_saved if not a.get("connected")]
+        if not targets:
+            return {"ok": True, "partial": False, "results": [], "accounts_succeeded": 0, "accounts_failed": 0,
+                    "already_connected": len(angel_saved)}
+        if self.mode == "live" and not confirm_live:
+            raise RuntimeError("LIVE mode: confirm that orders may be REAL on all connected Angel One accounts.")
+        results = []
+        for a in targets:
+            aid = a["id"]
+            label = a.get("label", aid)
+            code = totp_map.get(aid) or None
+            if not code and not a.get("has_totp_secret"):
+                results.append({"account_id": aid, "label": label, "ok": False,
+                                "error": "Enter the 6-digit authenticator code (or save a TOTP secret)."})
+                continue
+            try:
+                self.connect(code, account_id=aid, confirm_live=confirm_live)
+                results.append({"account_id": aid, "label": label, "ok": True})
+            except Exception as exc:
+                results.append({"account_id": aid, "label": label, "ok": False, "error": str(exc)})
+        succeeded = [r for r in results if r["ok"]]
+        failed = [r for r in results if not r["ok"]]
+        return {"ok": bool(succeeded) and not failed, "partial": bool(succeeded) and bool(failed),
+                "results": results, "accounts_succeeded": len(succeeded), "accounts_failed": len(failed)}
 
     # ------------------------------------------------------------------ paper <-> real switch
     def _localhost(self) -> bool:

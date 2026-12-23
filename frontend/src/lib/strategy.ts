@@ -92,6 +92,18 @@ export interface PosState {
   estimated: boolean;
   ltp: number | null;
   pnl: number;
+  account_id?: string;
+  account_label?: string;
+}
+export interface AccountRunState {
+  account_id: string;
+  account_label: string;
+  status: string;
+  paused?: boolean;
+  pnl?: { realised: number; unrealised: number; total: number };
+  positions?: PosState[];
+  halt?: string;
+  error?: string;
 }
 export interface RunState {
   id: number;
@@ -101,6 +113,7 @@ export interface RunState {
   stop_requested?: boolean;
   account_id?: string;
   account_label?: string;
+  accounts?: AccountRunState[];
   message: string;
   halt: string;
   expiry?: string;

@@ -559,3 +559,51 @@ def test_all_connected_accounts_broadcast_reports_derivative_units_not_lots(env,
 
     assert submitted == [("angel-a", 2), ("angel-b", 2)]
     assert response["qty_per_account"] == 150
+
+
+def test_connect_all_endpoint_calls_service(env, monkeypatch):
+    svc, c = env
+    login(c)
+    captured = {}
+
+    def fake_connect_all(totps, confirm_live):
+        captured["totps"] = totps
+        captured["confirm_live"] = confirm_live
+        return {
+            "ok": True,
+            "partial": False,
+            "results": [
+                {"account_id": "angel-a", "label": "Angel A", "ok": True},
+                {"account_id": "angel-b", "label": "Angel B", "ok": True},
+            ],
+            "accounts_succeeded": 2,
+            "accounts_failed": 0,
+        }
+
+    monkeypatch.setattr(svc, "connect_all", fake_connect_all)
+    resp = c.post("/api/connect/all", json={"totps": {"angel-b": "123456"}, "confirm_live": True}).json()
+    assert resp["ok"] is True
+    assert resp["accounts_succeeded"] == 2
+    assert captured == {"totps": {"angel-b": "123456"}, "confirm_live": True}
+
+
+def test_strategy_start_forwards_all_accounts_and_reports_counts(env, monkeypatch):
+    svc, c = env
+    login(c)
+    seen = {}
+
+    class FakeMulti:
+        runners = {"angel-a": object(), "angel-b": object()}
+        errors = {"angel-c": "login expired"}
+
+    def fake_start(sid, account_id=""):
+        seen["sid"] = sid
+        seen["account_id"] = account_id
+        return FakeMulti()
+
+    monkeypatch.setattr(svc.rules, "start", fake_start)
+    resp = c.post("/api/strategies/42/start", json={"confirm_live": True, "account_id": "all"}).json()
+    assert resp["ok"] is True
+    assert resp["accounts_started"] == 2
+    assert resp["accounts_failed"] == 1
+    assert seen == {"sid": 42, "account_id": "all"}

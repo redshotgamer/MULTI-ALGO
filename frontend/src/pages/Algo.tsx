@@ -47,6 +47,13 @@ export function Algo() {
   const [selectedLaunchStrat, setSelectedLaunchStrat] = useState<StrategyRow | null>(null);
   const [showLaunchModal, setShowLaunchModal] = useState(false);
   const [confirmLive, setConfirmLive] = useState(false);
+  const connectedAccounts = (s?.accounts && s.accounts.length > 0)
+    ? s.accounts
+    : (s?.account ? [s.account] : []);
+  const angelAccounts = connectedAccounts.filter((acc) => !acc.broker || acc.broker === "angelone");
+  const [targetAccount, setTargetAccount] = useState<string>("");
+
+  const resolvedTargetAccount = targetAccount || (angelAccounts.length > 1 ? "all" : (s?.active_account_id || angelAccounts[0]?.id || ""));
 
   const runningStrats = (a?.running ?? []).filter((r) => r.running);
   const availableStrats = a?.available ?? [];
@@ -66,14 +73,20 @@ export function Algo() {
     }
     setBusy(true);
     try {
-      await api(`/strategies/${sid}/start`, {
+      const r = await api<{ ok: boolean; accounts_started?: number; accounts_failed?: number }>(`/strategies/${sid}/start`, {
         method: "POST",
-        body: { confirm_live: confirmLive },
+        body: { confirm_live: confirmLive, account_id: resolvedTargetAccount },
       });
-      toast("Algo started successfully");
+      if (resolvedTargetAccount === "all" && r.accounts_started != null) {
+        const failed = r.accounts_failed ?? 0;
+        toast(`Algo started on ${r.accounts_started} account${r.accounts_started === 1 ? "" : "s"}${failed ? `, ${failed} failed` : ""}`, failed ? "err" : "ok");
+      } else {
+        toast("Algo started successfully");
+      }
       setSelectedLaunchStrat(null);
       setShowLaunchModal(false);
       setConfirmLive(false);
+      setTargetAccount("");
       reload();
     } catch (e) {
       toast((e as Error).message, "err");
@@ -429,6 +442,27 @@ export function Algo() {
                   </ul>
                 </div>
               )}
+              {angelAccounts.length > 0 && (
+                <div className="field">
+                  <label htmlFor="algo-acct">Execution account</label>
+                  <select
+                    id="algo-acct"
+                    className="select"
+                    value={resolvedTargetAccount}
+                    onChange={(e) => setTargetAccount(e.target.value)}
+                    style={{ width: "100%", padding: "7px 10px", fontSize: 13, fontWeight: 550 }}
+                  >
+                    {angelAccounts.length > 1 && (
+                      <option value="all">⚡ All Connected Accounts ({angelAccounts.length})</option>
+                    )}
+                    {angelAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.label} ({acc.ucc})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {isLive ? (
                 <label className="checkbox" style={{ marginTop: 12, padding: "8px 10px", background: "var(--down-bg)", border: "1px solid var(--down)", borderRadius: 6, display: "flex", gap: 8, alignItems: "center" }}>
                   <input
@@ -437,7 +471,9 @@ export function Algo() {
                     onChange={(e) => setConfirmLive(e.target.checked)}
                   />
                   <span style={{ fontSize: "13px", fontWeight: 600 }}>
-                    LIVE mode: I confirm this strategy will place REAL orders on my account.
+                    {resolvedTargetAccount === "all"
+                      ? `LIVE mode: I confirm this strategy will place REAL orders on all ${angelAccounts.length} connected Angel One accounts.`
+                      : "LIVE mode: I confirm this strategy will place REAL orders on my account."}
                   </span>
                 </label>
               ) : (

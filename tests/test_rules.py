@@ -549,3 +549,36 @@ def test_strategy_runs_on_selected_account_id(w):
     assert r.account_id == "acc_b"
     snap = r.snapshot()
     assert snap["account_id"] == "acc_b"
+
+
+def test_strategy_runs_across_all_connected_angel_accounts(w):
+    d = tmpl("orb")
+    sid = w.store.save_strategy(None, "multi account orb", d)
+    w.eng._accounts = lambda: {
+        "angel-1": {"id": "angel-1", "label": "Angel One 1", "broker": "angelone"},
+        "angel-2": {"id": "angel-2", "label": "Angel One 2", "broker": "angelone"},
+        "legacy-kotak": {"id": "legacy-kotak", "label": "Kotak Legacy", "broker": "kotak"},
+    }
+    multi = w.eng.start(sid, threaded=False, account_id="all")
+    assert list(multi.runners.keys()) == ["angel-1", "angel-2"]
+    assert "legacy-kotak" not in multi.runners
+    assert multi.active
+    snap = multi.snapshot()
+    assert snap["account_id"] == "all"
+    assert len(snap["accounts"]) == 2
+    w.eng.pause(sid)
+    assert all(r.paused for r in multi.runners.values())
+    w.eng.resume(sid)
+    assert all(not r.paused for r in multi.runners.values())
+    w.eng.kill_all("test stop")
+    assert not multi.active
+
+
+def test_strategy_all_accounts_rejects_when_no_angel_accounts(w):
+    d = tmpl("orb")
+    sid = w.store.save_strategy(None, "empty multi account", d)
+    w.eng._accounts = lambda: {
+        "legacy-kotak": {"id": "legacy-kotak", "label": "Kotak Legacy", "broker": "kotak"},
+    }
+    with pytest.raises(RuntimeError, match="No connected Angel One accounts"):
+        w.eng.start(sid, threaded=False, account_id="all")
