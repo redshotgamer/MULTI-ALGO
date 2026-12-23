@@ -143,12 +143,112 @@ function ConnectDialog({ a, mode, onClose, onDone }: { a: Account; mode: string;
   );
 }
 
+function ConnectAllDialog({ accounts, mode, onClose, onDone }: { accounts: Account[]; mode: string; onClose: () => void; onDone: () => void }) {
+  const [totps, setTotps] = useState<Record<string, string>>({});
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [results, setResults] = useState<Array<{ account_id: string; label?: string; ok: boolean; error?: string }> | null>(null);
+  const needManual = accounts.filter((a) => !a.has_totp_secret);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<{ ok: boolean; partial?: boolean; results?: Array<{ account_id: string; label?: string; ok: boolean; error?: string }>; accounts_succeeded?: number; accounts_failed?: number }>("/connect/all", {
+        method: "POST",
+        body: { totps, confirm_live: sure },
+      });
+      if (Array.isArray(r.results)) {
+        setResults(r.results);
+      }
+      const okCount = r.accounts_succeeded ?? (r.results?.filter((x) => x.ok).length ?? 0);
+      const failCount = r.accounts_failed ?? (r.results ? r.results.length - okCount : 0);
+      toast(`Connected ${okCount} account${okCount === 1 ? "" : "s"}${failCount ? `, ${failCount} failed` : ""}`, failCount ? "err" : "ok");
+      if (!failCount) {
+        onDone();
+      }
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Connect all Angel One accounts (${accounts.length})`} onClose={() => !busy && onClose()} footer={
+      <>
+        <button className="btn" type="button" onClick={results ? onDone : onClose} disabled={busy}>{results ? "Done" : "Cancel"}</button>
+        {!results && (
+          <button className="btn primary" form="conn-all-form" disabled={busy || (mode === "live" && !sure)}>
+            {busy ? "Connecting…" : `Connect ${accounts.length} Account${accounts.length === 1 ? "" : "s"}`}
+          </button>
+        )}
+      </>
+    }>
+      <form id="conn-all-form" className="stack" onSubmit={submit}>
+        <p className="hint">Connects every disconnected Angel One account in one batch. Accounts with a saved TOTP secret generate their 6-digit code automatically.</p>
+        <div className="stack" style={{ gap: 8 }}>
+          {accounts.map((a) => (
+            <div key={a.id} style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 6, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <div>
+                <b>{a.label}</b> <span className="hint">({a.ucc})</span>
+                <div className="hint">{a.has_totp_secret ? "TOTP secret saved — auto code" : "Enter 6-digit authenticator code"}</div>
+              </div>
+              {!a.has_totp_secret && !results && (
+                <input
+                  className="input num"
+                  style={{ width: 120 }}
+                  inputMode="numeric"
+                  maxLength={8}
+                  placeholder="123456"
+                  value={totps[a.id] ?? ""}
+                  onChange={(e) => setTotps({ ...totps, [a.id]: e.target.value.replace(/\D/g, "") })}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        {needManual.length > 0 && !results && (
+          <span className="hint">Tip: save TOTP secrets on accounts you want to connect with a single click next time.</span>
+        )}
+        {mode === "live" && !results && (
+          <label className="check">
+            <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+            <span><b>LIVE mode.</b> I understand orders placed in this terminal can be REAL orders on all connected Angel One accounts.</span>
+          </label>
+        )}
+        {results && (
+          <div className="notice" role="status">
+            <b>Connection results</b>
+            <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+              {results.map((res) => (
+                <div key={res.account_id} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span>{res.label ?? res.account_id}</span>
+                  <span style={{ textAlign: "right" }}>
+                    <b style={{ color: res.ok ? "var(--up)" : "var(--down)" }}>{res.ok ? "Connected" : "Failed"}</b>
+                    {res.error && <span className="hint" style={{ display: "block", color: "var(--down)" }}>{res.error}</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {err && <div className="err" role="alert">{err}</div>}
+      </form>
+    </Modal>
+  );
+}
+
 export function AccountsPanel() {
   const s = useSession();
   const { data, error, reload } = usePoll<AccountsResp>("/accounts", 5000);
-  const [dlg, setDlg] = useState<null | { kind: "add" } | { kind: "edit" | "connect" | "delete" | "disconnect"; a: Account }>(null);
+  const [dlg, setDlg] = useState<null | { kind: "add" } | { kind: "connect_all" } | { kind: "edit" | "connect" | "delete" | "disconnect"; a: Account }>(null);
   const [busy, setBusy] = useState(false);
   const rows = data?.accounts ?? [];
+  const disconnectedAngel = rows.filter((a) => !a.connected && a.broker === "angelone");
   const connectedAny = data?.connected ?? false;
   const close = () => setDlg(null);
   const done = () => { setDlg(null); reload(); };
@@ -217,13 +317,19 @@ export function AccountsPanel() {
         {data && !rows.length && data.readable && <p className="hint">No account saved yet. Add your Angel One account to connect to your own prices and orders.</p>}
         <div className="row wrap">
           <button className="btn" disabled={!data?.readable} onClick={() => setDlg({ kind: "add" })}>+ Add an account</button>
-          <span className="hint">You can save several accounts (Angel One) and connect them simultaneously. When punching orders, you can select which account to trade on.</span>
+          {data?.can_connect && disconnectedAngel.length > 1 && (
+            <button className="btn primary" disabled={busy} onClick={() => setDlg({ kind: "connect_all" })}>
+              ⚡ Connect all ({disconnectedAngel.length})
+            </button>
+          )}
+          <span className="hint">You can save several Angel One accounts and connect them all at once. Manual orders and Algo strategies can run across every connected account.</span>
         </div>
         <p className="hint">Details are saved on this computer only, encrypted with your dashboard password, and are never shown again after saving. Each account keeps its own trade journal. Switching accounts is blocked while a strategy or the Algo is running. Positions stay open at the broker when you disconnect.</p>
         {s?.mode === "live" && <div className="notice warn">LIVE mode: double-check which account you connect. Orders will be real.</div>}
       </div>
 
       {dlg?.kind === "add" && <AccountDialog edit={null} onClose={close} onDone={done} />}
+      {dlg?.kind === "connect_all" && <ConnectAllDialog accounts={disconnectedAngel} mode={data?.mode ?? "paper"} onClose={close} onDone={done} />}
       {dlg?.kind === "edit" && <AccountDialog edit={dlg.a} onClose={close} onDone={done} />}
       {dlg?.kind === "connect" && <ConnectDialog a={dlg.a} mode={data?.mode ?? "paper"} onClose={close} onDone={done} />}
       {dlg?.kind === "disconnect" && (
