@@ -548,6 +548,7 @@ def test_strategy_runs_on_selected_account_id(w):
     r = w.eng.start(sid, threaded=False, account_id="acc_b")
     assert r.account_id == "acc_b"
     snap = r.snapshot()
+    assert snap["account_id"] == "acc_b"
 
 
 def test_strategy_runs_across_all_connected_angel_accounts(w):
@@ -581,4 +582,3 @@ def test_strategy_all_accounts_rejects_when_no_angel_accounts(w):
     }
     with pytest.raises(RuntimeError, match="No connected Angel One accounts"):
         w.eng.start(sid, threaded=False, account_id="all")
-    assert snap["account_id"] == "acc_b"
