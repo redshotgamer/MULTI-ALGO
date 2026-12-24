@@ -4,6 +4,7 @@ import { connectBroker, disconnectBroker, toast, useSession } from "../lib/app";
 import { emptyForm, type Account, type AccountForm, type AccountsResp } from "../lib/accounts";
 import { usePoll } from "../lib/store";
 import { Modal } from "../components/ui";
+import { RecentOrdersPanel } from "../components/RecentOrdersPanel";
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -246,6 +247,7 @@ export function AccountsPanel() {
   const s = useSession();
   const { data, error, reload } = usePoll<AccountsResp>("/accounts", 5000);
   const [dlg, setDlg] = useState<null | { kind: "add" } | { kind: "connect_all" } | { kind: "edit" | "connect" | "delete" | "disconnect"; a: Account }>(null);
+  const [expandedOrdersId, setExpandedOrdersId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const rows = data?.accounts ?? [];
   const disconnectedAngel = rows.filter((a) => !a.connected && a.broker === "angelone");
@@ -277,40 +279,59 @@ export function AccountsPanel() {
         {data && data.can_connect && !connectedAny && rows.length > 0 && <div className="notice warn">Not connected to any account. Press Connect on one below.</div>}
         {rows.map((a) => {
           const isAngel = a.broker === "angelone";
+          const showOrders = expandedOrdersId === a.id;
           return (
-            <div key={a.id} className="acct">
-              <div className="acct-main">
-                <div className="acct-title">
-                  <b>{a.label}</b>
-                  <span
-                    className="chip"
-                    style={{
-                      background: isAngel ? "rgba(37,99,235,0.12)" : "rgba(220,38,38,0.12)",
-                      color: isAngel ? "#2563eb" : "#dc2626",
-                      borderColor: isAngel ? "rgba(37,99,235,0.3)" : "rgba(220,38,38,0.3)",
-                      fontWeight: 700,
-                    }}
-                  >
-                    Angel One
-                  </span>
-                  {a.connected && <span className="chip up">Connected</span>}
-                  {a.default && <span className="chip flat">Default</span>}
-                  {a.source === "env" && <span className="chip flat">From .env file</span>}
+            <div key={a.id} className="acct" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div className="acct-main">
+                  <div className="acct-title">
+                    <b>{a.label}</b>
+                    <span
+                      className="chip"
+                      style={{
+                        background: isAngel ? "rgba(37,99,235,0.12)" : "rgba(220,38,38,0.12)",
+                        color: isAngel ? "#2563eb" : "#dc2626",
+                        borderColor: isAngel ? "rgba(37,99,235,0.3)" : "rgba(220,38,38,0.3)",
+                        fontWeight: 700,
+                      }}
+                    >
+                      Angel One
+                    </span>
+                    {a.connected && <span className="chip up">Connected</span>}
+                    {a.default && <span className="chip flat">Default</span>}
+                    {a.source === "env" && <span className="chip flat">From .env file</span>}
+                  </div>
+                  <div className="acct-sub">
+                    Client ID {a.ucc} · {`API Key ••••${a.token}`}
+                    {" · "}{a.has_totp_secret ? "TOTP secret saved" : "type the code each time"}
+                    {a.static_ip ? ` · IP ${a.static_ip}` : ""}
+                  </div>
                 </div>
-                <div className="acct-sub">
-                  Client ID {a.ucc} · {`API Key ••••${a.token}`}
-                  {" · "}{a.has_totp_secret ? "TOTP secret saved" : "type the code each time"}
-                  {a.static_ip ? ` · IP ${a.static_ip}` : ""}
+                <div className="row wrap">
+                  {a.connected && (
+                    <button
+                      className={`btn sm ${showOrders ? "primary" : ""}`}
+                      type="button"
+                      onClick={() => setExpandedOrdersId(showOrders ? null : a.id)}
+                    >
+                      {showOrders ? "Hide orders" : "Recent orders"}
+                    </button>
+                  )}
+                  {a.connected
+                    ? <button className="btn sm" disabled={busy} onClick={() => setDlg({ kind: "disconnect", a })}>Disconnect</button>
+                    : <button className="btn primary sm" disabled={busy || !data?.can_connect} title={!data?.can_connect ? "Choose Paper trade under Trading mode first" : undefined} onClick={() => setDlg({ kind: "connect", a })}>Connect</button>}
+                  {a.editable && <button className="btn sm" disabled={busy || a.connected} onClick={() => setDlg({ kind: "edit", a })}>Edit</button>}
+                  {!a.default && rows.length > 1 && <button className="btn ghost sm" disabled={busy} onClick={() => run(() => api(`/accounts/${a.id}/default`, { method: "POST", body: {} }), "Default account changed")}>Make default</button>}
+                  {a.editable && <button className="btn ghost sm" disabled={busy || a.connected} onClick={() => setDlg({ kind: "delete", a })}>Delete</button>}
                 </div>
               </div>
-              <div className="row wrap">
-                {a.connected
-                  ? <button className="btn sm" disabled={busy} onClick={() => setDlg({ kind: "disconnect", a })}>Disconnect</button>
-                  : <button className="btn primary sm" disabled={busy || !data?.can_connect} title={!data?.can_connect ? "Choose Paper trade under Trading mode first" : undefined} onClick={() => setDlg({ kind: "connect", a })}>Connect</button>}
-                {a.editable && <button className="btn sm" disabled={busy || a.connected} onClick={() => setDlg({ kind: "edit", a })}>Edit</button>}
-                {!a.default && rows.length > 1 && <button className="btn ghost sm" disabled={busy} onClick={() => run(() => api(`/accounts/${a.id}/default`, { method: "POST", body: {} }), "Default account changed")}>Make default</button>}
-                {a.editable && <button className="btn ghost sm" disabled={busy || a.connected} onClick={() => setDlg({ kind: "delete", a })}>Delete</button>}
-              </div>
+              {a.connected && showOrders && (
+                <RecentOrdersPanel
+                  accountId={a.id}
+                  title={`Recent orders · ${a.label}`}
+                  limit={12}
+                />
+              )}
             </div>
           );
         })}

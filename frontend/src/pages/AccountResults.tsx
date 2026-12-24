@@ -1,8 +1,13 @@
-import { clearBroadcastHistory, useBroadcastHistory, useTitle } from "../lib/app";
+import { clearBroadcastHistory, useBroadcastHistory, useSession, useTitle } from "../lib/app";
+import { RecentOrdersPanel } from "../components/RecentOrdersPanel";
 
 export function AccountResults() {
   useTitle("Per-account results");
+  const sess = useSession();
   const history = useBroadcastHistory();
+  const connectedAccounts = (sess?.accounts && sess.accounts.length > 0)
+    ? sess.accounts
+    : (sess?.account ? [sess.account] : []);
   const succeeded = history.reduce((n, item) => n + item.results.filter((r) => r.ok).length, 0);
   const failed = history.reduce((n, item) => n + item.results.filter((r) => !r.ok).length, 0);
   return (
@@ -16,6 +21,20 @@ export function AccountResults() {
         <section className="panel"><div className="panel-h">Submitted</div><div className="panel-b"><strong className="big-num up">{succeeded}</strong></div></section>
         <section className="panel"><div className="panel-h">Failed</div><div className="panel-b"><strong className={failed ? "big-num down" : "big-num"}>{failed}</strong></div></section>
       </div>
+      <RecentOrdersPanel title="Recent Orders — All Connected Accounts" showAccount pollMs={4000} limit={30} />
+      {connectedAccounts.length > 1 && (
+        <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
+          {connectedAccounts.map((acc) => (
+            <RecentOrdersPanel
+              key={acc.id}
+              accountId={acc.id}
+              title={`Recent Orders · ${acc.label} (${acc.ucc})`}
+              pollMs={5000}
+              limit={15}
+            />
+          ))}
+        </div>
+      )}
       {history.length === 0 ? (
         <div className="empty" style={{ marginTop: 12 }}><b>No broadcast results yet</b>Choose “All Connected Accounts” in an order ticket. Each account’s submission result will appear here.</div>
       ) : (
