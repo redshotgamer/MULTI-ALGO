@@ -243,10 +243,120 @@ function ConnectAllDialog({ accounts, mode, onClose, onDone }: { accounts: Accou
   );
 }
 
+interface ConnectLinkItem {
+  token: string;
+  url_path: string;
+  account_id: string;
+  label: string;
+  ucc_masked?: string;
+  expires_at: number;
+}
+
+function ConnectLinksDialog({
+  links,
+  onClose,
+  onRevoked,
+}: {
+  links: ConnectLinkItem[];
+  onClose: () => void;
+  onRevoked: (token: string) => void;
+}) {
+  const [busyTok, setBusyTok] = useState<string | null>(null);
+
+  const fullUrl = (path: string) => `${window.location.origin}${path}`;
+
+  async function copyText(text: string, msg: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(msg);
+    } catch {
+      toast("Could not copy — select and copy manually", "err");
+    }
+  }
+
+  async function revoke(tok: string) {
+    setBusyTok(tok);
+    try {
+      await api(`/accounts/connect-links/${encodeURIComponent(tok)}`, { method: "DELETE" });
+      toast("Connect link revoked");
+      onRevoked(tok);
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusyTok(null);
+    }
+  }
+
+  const allText = links
+    .map((l) => `${l.label} (${l.ucc_masked || "Angel One"}): ${fullUrl(l.url_path)}`)
+    .join("\n");
+
+  return (
+    <Modal
+      title={links.length === 1 ? `TOTP Connect Link · ${links[0].label}` : `TOTP Connect Links (${links.length})`}
+      onClose={onClose}
+      footer={
+        <>
+          {links.length > 1 && (
+            <button className="btn" type="button" onClick={() => copyText(allText, "All links copied")}>
+              Copy all links
+            </button>
+          )}
+          <button className="btn primary" type="button" onClick={onClose}>Done</button>
+        </>
+      }
+    >
+      <div className="stack">
+        <p className="hint" style={{ margin: 0 }}>
+          Send each link directly to its account owner. They only enter their <b>6-digit Angel One TOTP</b> — no dashboard password needed. Every link is <b>single-use</b> and expires automatically.
+        </p>
+        {links.length === 0 ? (
+          <p className="hint" style={{ margin: 0 }}>All links have been revoked.</p>
+        ) : (
+          <div className="stack" style={{ gap: 10 }}>
+            {links.map((l) => {
+              const url = fullUrl(l.url_path);
+              const waText = encodeURIComponent(`Please open this link and enter your 6-digit Angel One TOTP to connect ${l.label}:\n${url}`);
+              return (
+                <div key={l.token} style={{ padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--raised)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                    <b>{l.label} {l.ucc_masked ? <span className="hint">({l.ucc_masked})</span> : null}</b>
+                    <span className="hint">
+                      expires {new Date(l.expires_at * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                  <input
+                    className="input"
+                    readOnly
+                    value={url}
+                    onFocus={(e) => e.currentTarget.select()}
+                    style={{ fontSize: 12, marginBottom: 8 }}
+                  />
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    <button className="btn primary sm" type="button" onClick={() => copyText(url, `Copied link for ${l.label}`)}>
+                      Copy link
+                    </button>
+                    <a className="btn sm" href={`https://wa.me/?text=${waText}`} target="_blank" rel="noopener noreferrer">
+                      WhatsApp
+                    </a>
+                    <button className="btn ghost sm" type="button" disabled={busyTok === l.token} onClick={() => revoke(l.token)}>
+                      {busyTok === l.token ? "Revoking…" : "Revoke"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 export function AccountsPanel() {
   const s = useSession();
   const { data, error, reload } = usePoll<AccountsResp>("/accounts", 5000);
-  const [dlg, setDlg] = useState<null | { kind: "add" } | { kind: "connect_all" } | { kind: "edit" | "connect" | "delete" | "disconnect"; a: Account }>(null);
+  const [dlg, setDlg] = useState<null | { kind: "add" } | { kind: "connect_all" } | { kind: "links"; links: ConnectLinkItem[] } | { kind: "edit" | "connect" | "delete" | "disconnect"; a: Account }>(null);
   const [expandedOrdersId, setExpandedOrdersId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const rows = data?.accounts ?? [];
@@ -254,6 +364,36 @@ export function AccountsPanel() {
   const connectedAny = data?.connected ?? false;
   const close = () => setDlg(null);
   const done = () => { setDlg(null); reload(); };
+
+  async function generateSingleLink(a: Account) {
+    setBusy(true);
+    try {
+      const r = await api<ConnectLinkItem & { ok: boolean }>(`/accounts/${a.id}/connect-link`, {
+        method: "POST",
+        body: { ttl_minutes: 30 },
+      });
+      setDlg({ kind: "links", links: [r] });
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generateBatchLinks() {
+    setBusy(true);
+    try {
+      const r = await api<{ ok: boolean; links: ConnectLinkItem[] }>("/accounts/connect-links", {
+        method: "POST",
+        body: { ttl_minutes: 30, include_totp_saved: false },
+      });
+      setDlg({ kind: "links", links: r.links });
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -319,7 +459,14 @@ export function AccountsPanel() {
                   )}
                   {a.connected
                     ? <button className="btn sm" disabled={busy} onClick={() => setDlg({ kind: "disconnect", a })}>Disconnect</button>
-                    : <button className="btn primary sm" disabled={busy || !data?.can_connect} title={!data?.can_connect ? "Choose Paper trade under Trading mode first" : undefined} onClick={() => setDlg({ kind: "connect", a })}>Connect</button>}
+                    : (
+                      <>
+                        <button className="btn primary sm" disabled={busy || !data?.can_connect} title={!data?.can_connect ? "Choose Paper trade under Trading mode first" : undefined} onClick={() => setDlg({ kind: "connect", a })}>Connect</button>
+                        {isAngel && (
+                          <button className="btn sm" disabled={busy || !data?.can_connect} title="Create a single-use TOTP link to send to this user" onClick={() => generateSingleLink(a)}>TOTP link</button>
+                        )}
+                      </>
+                    )}
                   {a.editable && <button className="btn sm" disabled={busy || a.connected} onClick={() => setDlg({ kind: "edit", a })}>Edit</button>}
                   {!a.default && rows.length > 1 && <button className="btn ghost sm" disabled={busy} onClick={() => run(() => api(`/accounts/${a.id}/default`, { method: "POST", body: {} }), "Default account changed")}>Make default</button>}
                   {a.editable && <button className="btn ghost sm" disabled={busy || a.connected} onClick={() => setDlg({ kind: "delete", a })}>Delete</button>}
@@ -343,7 +490,12 @@ export function AccountsPanel() {
               ⚡ Connect all ({disconnectedAngel.length})
             </button>
           )}
-          <span className="hint">You can save several Angel One accounts and connect them all at once. Manual orders and Algo strategies can run across every connected account.</span>
+          {data?.can_connect && disconnectedAngel.some((a) => !a.has_totp_secret) && (
+            <button className="btn" disabled={busy} onClick={generateBatchLinks}>
+              Send TOTP links ({disconnectedAngel.filter((a) => !a.has_totp_secret).length})
+            </button>
+          )}
+          <span className="hint">You can save several Angel One accounts and connect them all at once, or send single-use TOTP links so each user connects their own account directly.</span>
         </div>
         <p className="hint">Details are saved on this computer only, encrypted with your dashboard password, and are never shown again after saving. Each account keeps its own trade journal. Switching accounts is blocked while a strategy or the Algo is running. Positions stay open at the broker when you disconnect.</p>
         {s?.mode === "live" && <div className="notice warn">LIVE mode: double-check which account you connect. Orders will be real.</div>}
@@ -351,6 +503,13 @@ export function AccountsPanel() {
 
       {dlg?.kind === "add" && <AccountDialog edit={null} onClose={close} onDone={done} />}
       {dlg?.kind === "connect_all" && <ConnectAllDialog accounts={disconnectedAngel} mode={data?.mode ?? "paper"} onClose={close} onDone={done} />}
+      {dlg?.kind === "links" && (
+        <ConnectLinksDialog
+          links={dlg.links}
+          onClose={close}
+          onRevoked={(tok) => setDlg((cur) => cur?.kind === "links" ? { kind: "links", links: cur.links.filter((x) => x.token !== tok) } : cur)}
+        />
+      )}
       {dlg?.kind === "edit" && <AccountDialog edit={dlg.a} onClose={close} onDone={done} />}
       {dlg?.kind === "connect" && <ConnectDialog a={dlg.a} mode={data?.mode ?? "paper"} onClose={close} onDone={done} />}
       {dlg?.kind === "disconnect" && (

@@ -59,6 +59,20 @@ class ConnectAllIn(BaseModel):
     confirm_live: bool = False
 
 
+class ConnectLinkCreateIn(BaseModel):
+    ttl_minutes: int = Field(30, ge=5, le=1440)
+
+
+class ConnectLinksBatchIn(BaseModel):
+    ttl_minutes: int = Field(30, ge=5, le=1440)
+    include_totp_saved: bool = False
+
+
+class ConnectLinkUseIn(BaseModel):
+    totp: str = Field("", max_length=12)
+    confirm_live: bool = False
+
+
 class AccountIn(BaseModel):
     broker: Literal["kotak", "angelone"] = "kotak"
     label: str = Field("", max_length=40)
@@ -189,6 +203,9 @@ def create_app(svc: Services, password: str) -> FastAPI:
     fails: dict[str, list[float]] = {}
     recent_orders: dict[str, tuple[float, dict]] = {}
     order_lock = threading.Lock()
+    connect_links: dict[str, dict] = {}
+    link_fails: dict[str, list[float]] = {}
+    link_lock = threading.Lock()
 
     # ------------------------------------------------------------------ security helpers
     def valid_token(tok: str | None) -> bool:
@@ -358,6 +375,156 @@ def create_app(svc: Services, password: str) -> FastAPI:
     @app.post("/api/connect/all", dependencies=[Depends(guard)])
     def connect_all(body: ConnectAllIn):
         return guarded(lambda: svc.connect_all(body.totps, body.confirm_live))
+
+    # ------------------------------------------------------------------ single-use TOTP connect links
+    def _prune_links(now: float) -> None:
+        for tok in [t for t, rec in connect_links.items() if rec["expires_at"] <= now or rec["used"]]:
+            connect_links.pop(tok, None)
+
+    def _masked_ucc(ucc: str) -> str:
+        u = (ucc or "").strip()
+        return (u[:1] + "•••" + u[-2:]) if len(u) > 3 else u
+
+    def _create_link_for_account(aid: str, ttl_minutes: int) -> dict:
+        if svc.mode == "sample":
+            raise RuntimeError("Sample mode has no broker accounts to connect. Switch to Paper trade first.")
+        acct = svc.vault.get(aid)
+        if acct.get("broker", "angelone") != "angelone":
+            raise RuntimeError("Connect links are supported for Angel One accounts only.")
+        if aid in svc.accounts:
+            raise RuntimeError(f"'{acct.get('label', aid)}' is already connected.")
+        now = time.time()
+        with link_lock:
+            _prune_links(now)
+            for old_tok in [t for t, rec in connect_links.items() if rec["account_id"] == aid]:
+                connect_links.pop(old_tok, None)
+            tok = secrets.token_urlsafe(24)
+            expires_at = now + ttl_minutes * 60
+            rec = {
+                "token": tok,
+                "account_id": aid,
+                "label": acct.get("label", aid),
+                "ucc_masked": _masked_ucc(acct.get("client_code") or acct.get("ucc", "")),
+                "broker": "angelone",
+                "created_at": now,
+                "expires_at": expires_at,
+                "used": False,
+                "attempts": 0,
+            }
+            connect_links[tok] = rec
+            return {
+                "ok": True,
+                "token": tok,
+                "url_path": f"/connect/{tok}",
+                "account_id": aid,
+                "label": rec["label"],
+                "ucc_masked": rec["ucc_masked"],
+                "expires_at": expires_at,
+            }
+
+    @app.get("/api/accounts/connect-links", dependencies=[Depends(auth)])
+    def connect_links_list():
+        now = time.time()
+        with link_lock:
+            _prune_links(now)
+            items = [
+                {
+                    "token": rec["token"],
+                    "url_path": f"/connect/{rec['token']}",
+                    "account_id": rec["account_id"],
+                    "label": rec["label"],
+                    "ucc_masked": rec["ucc_masked"],
+                    "expires_at": rec["expires_at"],
+                }
+                for rec in connect_links.values()
+                if not rec["used"]
+            ]
+        return {"ok": True, "links": items}
+
+    @app.post("/api/accounts/connect-links", dependencies=[Depends(guard)])
+    def connect_links_batch(body: ConnectLinksBatchIn = ConnectLinksBatchIn()):
+        def go():
+            if svc.mode == "sample":
+                raise RuntimeError("Sample mode has no broker accounts to connect. Switch to Paper trade first.")
+            saved = svc.vault.public(connected_ids=list(svc.accounts.keys()))
+            targets = [
+                a for a in saved
+                if a.get("broker", "angelone") == "angelone"
+                and not a.get("connected")
+                and (body.include_totp_saved or not a.get("has_totp_secret"))
+            ]
+            if not targets:
+                raise RuntimeError("No disconnected Angel One accounts need a TOTP link right now.")
+            links = [_create_link_for_account(a["id"], body.ttl_minutes) for a in targets]
+            return {"ok": True, "links": links}
+        return guarded(go)
+
+    @app.post("/api/accounts/{aid}/connect-link", dependencies=[Depends(guard)])
+    def connect_link_create(aid: str, body: ConnectLinkCreateIn = ConnectLinkCreateIn()):
+        return guarded(lambda: _create_link_for_account(aid, body.ttl_minutes))
+
+    @app.delete("/api/accounts/connect-links/{token}", dependencies=[Depends(guard)])
+    def connect_link_revoke(token: str):
+        with link_lock:
+            connect_links.pop(token, None)
+        return {"ok": True}
+
+    @app.get("/api/connect-link/{token}")
+    def connect_link_info(token: str):
+        now = time.time()
+        with link_lock:
+            rec = connect_links.get(token)
+            if not rec or rec["expires_at"] <= now or rec["used"]:
+                return fail("This connect link is invalid, expired, or has already been used.", 404)
+            aid = rec["account_id"]
+            if aid in svc.accounts:
+                rec["used"] = True
+                return fail("This account is already connected.", 409)
+            return {
+                "ok": True,
+                "account_label": rec["label"],
+                "ucc_masked": rec["ucc_masked"],
+                "broker": "angelone",
+                "mode": svc.mode,
+                "expires_at": rec["expires_at"],
+            }
+
+    @app.post("/api/connect-link/{token}")
+    def connect_link_submit(token: str, body: ConnectLinkUseIn, request: Request):
+        if request.headers.get("x-terminal") != "1":
+            raise HTTPException(403, "Missing X-Terminal header")
+        ip = request.client.host if request.client else "?"
+        now = time.time()
+        with link_lock:
+            recent = [t for t in link_fails.get(ip, []) if now - t < 300]
+            if len(recent) >= 5:
+                return fail("Too many failed attempts. Wait 5 minutes and try again.", 429)
+            rec = connect_links.get(token)
+            if not rec or rec["expires_at"] <= now or rec["used"]:
+                return fail("This connect link is invalid, expired, or has already been used.", 404)
+            aid = rec["account_id"]
+            label = rec["label"]
+        code = re.sub(r"\D", "", body.totp or "")
+        if len(code) != 6:
+            return fail("Enter the 6-digit authenticator code from your Angel One app.")
+        if svc.mode == "live" and not body.confirm_live:
+            return fail("LIVE mode: please confirm that orders on this account may be REAL.")
+        try:
+            svc.connect(code, account_id=aid, confirm_live=body.confirm_live)
+        except Exception as exc:
+            with link_lock:
+                link_fails[ip] = recent + [now]
+                if token in connect_links:
+                    connect_links[token]["attempts"] += 1
+                    if connect_links[token]["attempts"] >= 3:
+                        connect_links.pop(token, None)
+                        return fail("Too many wrong codes. This link has been disabled; ask for a new link.", 403)
+            return fail(str(exc), 400)
+        with link_lock:
+            link_fails.pop(ip, None)
+            if token in connect_links:
+                connect_links[token]["used"] = True
+        return {"ok": True, "account_label": label, "message": "Account connected! You can safely close this tab."}
 
     @app.post("/api/disconnect", dependencies=[Depends(guard)])
     def disconnect(body: DisconnectIn = DisconnectIn()):

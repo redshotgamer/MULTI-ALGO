@@ -607,3 +607,50 @@ def test_strategy_start_forwards_all_accounts_and_reports_counts(env, monkeypatc
     assert resp["accounts_started"] == 2
     assert resp["accounts_failed"] == 1
     assert seen == {"sid": 42, "account_id": "all"}
+
+
+def test_connect_link_single_use_flow(env, monkeypatch):
+    svc, c = env
+    svc.mode = "paper"
+    monkeypatch.setattr(svc.vault, "get", lambda aid: {
+        "id": aid, "label": "User One", "broker": "angelone", "client_code": "A123456",
+    })
+    connected = []
+    monkeypatch.setattr(svc, "connect", lambda totp, account_id="", confirm_live=False: connected.append((account_id, totp)))
+
+    # Creating a link requires dashboard login
+    assert c.post("/api/accounts/acc-1/connect-link", json={}).status_code == 401
+
+    login(c)
+    created = c.post("/api/accounts/acc-1/connect-link", json={"ttl_minutes": 15}).json()
+    assert created["ok"] is True
+    tok = created["token"]
+
+    # Public metadata check (no secrets exposed)
+    info = c.get(f"/api/connect-link/{tok}").json()
+    assert info["ok"] is True
+    assert info["account_label"] == "User One"
+    assert info["ucc_masked"] == "A•••56"
+    assert "api_key" not in info and "pin" not in info
+
+    # Public submit connects the account once
+    res = c.post(f"/api/connect-link/{tok}", json={"totp": "654321"}).json()
+    assert res["ok"] is True
+    assert connected == [("acc-1", "654321")]
+
+    # Second use of the same link must fail (single-use)
+    again = c.get(f"/api/connect-link/{tok}")
+    assert again.status_code == 404
+
+
+def test_connect_link_revoke_invalidates_token(env, monkeypatch):
+    svc, c = env
+    svc.mode = "paper"
+    monkeypatch.setattr(svc.vault, "get", lambda aid: {
+        "id": aid, "label": "User Two", "broker": "angelone", "client_code": "B987654",
+    })
+    login(c)
+    tok = c.post("/api/accounts/acc-2/connect-link", json={}).json()["token"]
+    assert c.get(f"/api/connect-link/{tok}").status_code == 200
+    assert c.delete(f"/api/accounts/connect-links/{tok}").json()["ok"] is True
+    assert c.get(f"/api/connect-link/{tok}").status_code == 404
