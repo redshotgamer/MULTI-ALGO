@@ -13,6 +13,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Journal } from "./pages/Journal";
 import { MarketData } from "./pages/Market";
 import { ConnectGate, LoginPage } from "./pages/Gate";
+import { ConnectLinkPage } from "./pages/ConnectLinkPage";
 import { Orders } from "./pages/Orders";
 import { Positions } from "./pages/Positions";
 import { Settings } from "./pages/Settings";
@@ -51,8 +52,13 @@ function NotFound() {
 }
 
 export default function App() {
-  const auth = useAuth();
   const path = usePath().replace(/\/+$/, "") || "/";
+  const connectLinkMatch = path.match(/^\/connect\/([A-Za-z0-9\-_]+)$/);
+  if (connectLinkMatch) {
+    return (<><ConnectLinkPage token={connectLinkMatch[1]} /><Toasts /></>);
+  }
+
+  const auth = useAuth();
   const sess = useSession();
 
   if (auth.state === "loading") return null;
