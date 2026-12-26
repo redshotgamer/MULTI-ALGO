@@ -395,6 +395,21 @@ export function AccountsPanel() {
     }
   }
 
+  async function generateSharedLink() {
+    setBusy(true);
+    try {
+      const r = await api<ConnectLinkItem & { ok: boolean }>("/accounts/connect-link/shared", {
+        method: "POST",
+        body: { ttl_minutes: 30 },
+      });
+      setDlg({ kind: "links", links: [r] });
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
     try {
@@ -493,6 +508,11 @@ export function AccountsPanel() {
           {data?.can_connect && disconnectedAngel.some((a) => !a.has_totp_secret) && (
             <button className="btn" disabled={busy} onClick={generateBatchLinks}>
               Send TOTP links ({disconnectedAngel.filter((a) => !a.has_totp_secret).length})
+            </button>
+          )}
+          {data?.can_connect && rows.some((a) => a.broker === "angelone") && (
+            <button className="btn" disabled={busy} onClick={generateSharedLink} title="Create ONE link for all users — each user enters their Client ID + TOTP">
+              Shared link (All)
             </button>
           )}
           <span className="hint">You can save several Angel One accounts and connect them all at once, or send single-use TOTP links so each user connects their own account directly.</span>
