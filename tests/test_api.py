@@ -654,3 +654,40 @@ def test_connect_link_revoke_invalidates_token(env, monkeypatch):
     assert c.get(f"/api/connect-link/{tok}").status_code == 200
     assert c.delete(f"/api/accounts/connect-links/{tok}").json()["ok"] is True
     assert c.get(f"/api/connect-link/{tok}").status_code == 404
+
+
+def test_shared_connect_link_matches_client_code_and_stays_reusable(env, monkeypatch):
+    svc, c = env
+    svc.mode = "paper"
+    saved_accounts = [
+        {"id": "acc-1", "label": "User One", "broker": "angelone", "ucc": "A111111", "connected": False},
+        {"id": "acc-2", "label": "User Two", "broker": "angelone", "ucc": "B222222", "connected": False},
+    ]
+    monkeypatch.setattr(svc.vault, "public", lambda connected_ids=None: [
+        {**a, "connected": a["id"] in (connected_ids or [])} for a in saved_accounts
+    ])
+    connected = []
+    monkeypatch.setattr(svc, "connect", lambda totp, account_id="", confirm_live=False: connected.append((account_id, totp)))
+
+    assert c.post("/api/accounts/connect-link/shared", json={}).status_code == 401
+    login(c)
+    created = c.post("/api/accounts/connect-link/shared", json={"ttl_minutes": 30}).json()
+    assert created["ok"] is True
+    assert created["shared"] is True
+    tok = created["token"]
+
+    info = c.get(f"/api/connect-link/{tok}").json()
+    assert info["ok"] is True and info["shared"] is True
+
+    # Unknown Client ID is rejected
+    bad = c.post(f"/api/connect-link/{tok}", json={"client_code": "Z999999", "totp": "123456"})
+    assert bad.status_code == 404
+
+    # First user connects with Client ID + TOTP
+    r1 = c.post(f"/api/connect-link/{tok}", json={"client_code": "a111111", "totp": "111222"}).json()
+    assert r1["ok"] is True and r1["account_label"] == "User One"
+
+    # Second user connects with the SAME shared link
+    r2 = c.post(f"/api/connect-link/{tok}", json={"client_code": "B222222", "totp": "333444"}).json()
+    assert r2["ok"] is True and r2["account_label"] == "User Two"
+    assert connected == [("acc-1", "111222"), ("acc-2", "333444")]

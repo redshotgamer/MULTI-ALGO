@@ -70,6 +70,7 @@ class ConnectLinksBatchIn(BaseModel):
 
 class ConnectLinkUseIn(BaseModel):
     totp: str = Field("", max_length=12)
+    client_code: str = Field("", max_length=30)
     confirm_live: bool = False
 
 
@@ -459,6 +460,45 @@ def create_app(svc: Services, password: str) -> FastAPI:
             return {"ok": True, "links": links}
         return guarded(go)
 
+    @app.post("/api/accounts/connect-link/shared", dependencies=[Depends(guard)])
+    def connect_link_shared_create(body: ConnectLinkCreateIn = ConnectLinkCreateIn()):
+        def go():
+            if svc.mode == "sample":
+                raise RuntimeError("Sample mode has no broker accounts to connect. Switch to Paper trade first.")
+            saved = svc.vault.public(connected_ids=list(svc.accounts.keys()))
+            if not any(a.get("broker", "angelone") == "angelone" for a in saved):
+                raise RuntimeError("No saved Angel One accounts. Add an account first.")
+            now = time.time()
+            with link_lock:
+                _prune_links(now)
+                for old_tok in [t for t, rec in connect_links.items() if rec["account_id"] == "*"]:
+                    connect_links.pop(old_tok, None)
+                tok = secrets.token_urlsafe(24)
+                expires_at = now + body.ttl_minutes * 60
+                connect_links[tok] = {
+                    "token": tok,
+                    "account_id": "*",
+                    "shared": True,
+                    "label": "All Angel One Accounts (Shared Link)",
+                    "ucc_masked": "",
+                    "broker": "angelone",
+                    "created_at": now,
+                    "expires_at": expires_at,
+                    "used": False,
+                    "attempts": 0,
+                }
+                return {
+                    "ok": True,
+                    "shared": True,
+                    "token": tok,
+                    "url_path": f"/connect/{tok}",
+                    "account_id": "*",
+                    "label": "All Angel One Accounts (Shared Link)",
+                    "ucc_masked": "Client ID + TOTP",
+                    "expires_at": expires_at,
+                }
+        return guarded(go)
+
     @app.post("/api/accounts/{aid}/connect-link", dependencies=[Depends(guard)])
     def connect_link_create(aid: str, body: ConnectLinkCreateIn = ConnectLinkCreateIn()):
         return guarded(lambda: _create_link_for_account(aid, body.ttl_minutes))
@@ -477,11 +517,12 @@ def create_app(svc: Services, password: str) -> FastAPI:
             if not rec or rec["expires_at"] <= now or rec["used"]:
                 return fail("This connect link is invalid, expired, or has already been used.", 404)
             aid = rec["account_id"]
-            if aid in svc.accounts:
+            if aid != "*" and aid in svc.accounts:
                 rec["used"] = True
                 return fail("This account is already connected.", 409)
             return {
                 "ok": True,
+                "shared": bool(rec.get("shared")),
                 "account_label": rec["label"],
                 "ucc_masked": rec["ucc_masked"],
                 "broker": "angelone",
@@ -502,8 +543,32 @@ def create_app(svc: Services, password: str) -> FastAPI:
             rec = connect_links.get(token)
             if not rec or rec["expires_at"] <= now or rec["used"]:
                 return fail("This connect link is invalid, expired, or has already been used.", 404)
+            is_shared = bool(rec.get("shared")) or rec["account_id"] == "*"
             aid = rec["account_id"]
             label = rec["label"]
+
+        if is_shared:
+            client_code = (body.client_code or "").strip().upper()
+            if not client_code:
+                return fail("Enter your Angel One Client ID.")
+            saved = svc.vault.public(connected_ids=list(svc.accounts.keys()))
+            match = next(
+                (
+                    a for a in saved
+                    if a.get("broker", "angelone") == "angelone"
+                    and (a.get("ucc") or "").strip().upper() == client_code
+                ),
+                None,
+            )
+            if match is None:
+                with link_lock:
+                    link_fails[ip] = recent + [now]
+                return fail("No saved Angel One account found for that Client ID.", 404)
+            aid = match["id"]
+            label = match.get("label", aid)
+            if match.get("connected") or aid in svc.accounts:
+                return fail(f"'{label}' is already connected.", 409)
+
         code = re.sub(r"\D", "", body.totp or "")
         if len(code) != 6:
             return fail("Enter the 6-digit authenticator code from your Angel One app.")
@@ -514,7 +579,7 @@ def create_app(svc: Services, password: str) -> FastAPI:
         except Exception as exc:
             with link_lock:
                 link_fails[ip] = recent + [now]
-                if token in connect_links:
+                if not is_shared and token in connect_links:
                     connect_links[token]["attempts"] += 1
                     if connect_links[token]["attempts"] >= 3:
                         connect_links.pop(token, None)
@@ -522,7 +587,7 @@ def create_app(svc: Services, password: str) -> FastAPI:
             return fail(str(exc), 400)
         with link_lock:
             link_fails.pop(ip, None)
-            if token in connect_links:
+            if not is_shared and token in connect_links:
                 connect_links[token]["used"] = True
         return {"ok": True, "account_label": label, "message": "Account connected! You can safely close this tab."}
 
