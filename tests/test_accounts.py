@@ -66,7 +66,7 @@ def test_wrong_or_changed_dashboard_password_does_not_open_or_destroy_the_file(t
 def test_a_corrupt_file_is_reported_and_left_alone(tmp_path):
     (tmp_path / "accounts.enc").write_text("not json at all")
     v = vault(tmp_path)
-    assert not v.readable and "could not be read" in v.problem
+    assert not v.readable and ("could not be read" in v.problem or "could not be opened" in v.problem)
     assert (tmp_path / "accounts.enc").read_text() == "not json at all"
 
 

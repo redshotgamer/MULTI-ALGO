@@ -337,17 +337,17 @@ def test_angelone_catalog_indexing(tmp_path):
     sample_data = [
         {
             "token": "35352", "symbol": "NIFTY28NOV2424000CE", "name": "NIFTY",
-            "expiry": "28NOV2026", "strike": "2400000.000000", "lotsize": "65",
+            "expiry": "28NOV2027", "strike": "2400000.000000", "lotsize": "65",
             "instrumenttype": "OPTIDX", "exch_seg": "NFO", "tick_size": "5.0"
         },
         {
             "token": "35353", "symbol": "NIFTY28NOV2424000PE", "name": "NIFTY",
-            "expiry": "28NOV2026", "strike": "2400000.000000", "lotsize": "65",
+            "expiry": "28NOV2027", "strike": "2400000.000000", "lotsize": "65",
             "instrumenttype": "OPTIDX", "exch_seg": "NFO", "tick_size": "5.0"
         },
         {
-            "token": "556625", "symbol": "CRUDEOIL18DEC26FUT", "name": "CRUDEOIL",
-            "expiry": "18DEC2026", "strike": "0.0", "lotsize": "100",
+            "token": "556625", "symbol": "CRUDEOIL18DEC27FUT", "name": "CRUDEOIL",
+            "expiry": "18DEC2027", "strike": "0.0", "lotsize": "100",
             "instrumenttype": "FUTCOM", "exch_seg": "MCX", "tick_size": "100.0"
         }
     ]
@@ -361,9 +361,9 @@ def test_angelone_catalog_indexing(tmp_path):
     assert ce.lot == 65
 
     exps = cat.expiries_for("NIFTY")
-    assert "2026-11-28" in exps
+    assert "2027-11-28" in exps
 
-    opts = cat.options_for("NIFTY", "2026-11-28")
+    opts = cat.options_for("NIFTY", "2027-11-28")
     assert len(opts) == 2
 
     crude_fut = cat.mcx_future("CRUDEOIL")
@@ -382,13 +382,13 @@ def test_angelone_chain_provider_and_feed(tmp_path):
     cat = AngelOneCatalog(data_dir=tmp_path)
     sample_data = [
         {
-            "token": "35352", "symbol": "NIFTY28NOV2624000CE", "name": "NIFTY",
-            "expiry": "28NOV2026", "strike": "2400000.000000", "lotsize": "65",
+            "token": "35352", "symbol": "NIFTY28NOV2724000CE", "name": "NIFTY",
+            "expiry": "28NOV2027", "strike": "2400000.000000", "lotsize": "65",
             "instrumenttype": "OPTIDX", "exch_seg": "NFO", "tick_size": "5.0"
         },
         {
-            "token": "35353", "symbol": "NIFTY28NOV2624000PE", "name": "NIFTY",
-            "expiry": "28NOV2026", "strike": "2400000.000000", "lotsize": "65",
+            "token": "35353", "symbol": "NIFTY28NOV2724000PE", "name": "NIFTY",
+            "expiry": "28NOV2027", "strike": "2400000.000000", "lotsize": "65",
             "instrumenttype": "OPTIDX", "exch_seg": "NFO", "tick_size": "5.0"
         }
     ]
@@ -404,15 +404,15 @@ def test_angelone_chain_provider_and_feed(tmp_path):
     assert any(u["name"] == "NIFTY" for u in unds)
 
     exps = provider.expiries("NIFTY")
-    assert "2026-11-28" in exps
+    assert "2027-11-28" in exps
 
     # Simulate hub spot
     from terminal.market.models import Quote
     hub.update(Quote("nse_cm|Nifty 50", ltp=24050.0))
 
-    raw = provider.fetch("NIFTY", "2026-11-28")
+    raw = provider.fetch("NIFTY", "2027-11-28")
     assert raw.underlying == "NIFTY"
-    assert raw.expiry == "2026-11-28"
+    assert raw.expiry == "2027-11-28"
     assert raw.lot == 65
     assert raw.spot == 24050.0
     assert 24000.0 in raw.rows

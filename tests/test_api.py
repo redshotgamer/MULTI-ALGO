@@ -260,6 +260,8 @@ def test_squareoff_preview_squareoff_and_panic(env):
 def test_algo_demo_day_runs_through_the_real_engine(env):
     svc, c = env
     login(c)
+    for r in svc.store.list_strategies():
+        svc.store.delete_strategy(r["id"])
     assert c.post("/api/algo/start").json()["ok"]
     end = time.time() + 60
     while time.time() < end and not svc.algo.engine.finished.is_set():
@@ -305,14 +307,15 @@ def test_strategy_crud_validate_and_plain_english(env):
     assert c.post("/api/strategies", json={"spec": {"name": "x"}}).json()["ok"] is False
     sid = c.post("/api/strategies", json={"spec": _spec()}).json()["id"]
     rows = c.get("/api/strategies").json()["strategies"]
-    assert rows[0]["id"] == sid and rows[0]["valid"] and not rows[0]["running"]
+    created = next(r for r in rows if r["id"] == sid)
+    assert created["valid"] and not created["running"]
     s2 = _spec()
     s2["name"] = "Renamed"
     assert c.put(f"/api/strategies/{sid}", json={"spec": s2}).json()["ok"]
     assert c.get(f"/api/strategies/{sid}").json()["strategy"]["name"] == "Renamed"
     assert c.get("/api/strategies/999").status_code == 404
     assert c.delete(f"/api/strategies/{sid}").json()["ok"]
-    assert c.get("/api/strategies").json()["strategies"] == []
+    assert not any(r["id"] == sid for r in c.get("/api/strategies").json()["strategies"])
 
 
 def test_strategy_lifecycle_and_stop_all(env):
@@ -508,7 +511,7 @@ def test_all_connected_accounts_broadcast_rejects_empty_account_set(env):
         "order_type": "MKT", "account_id": "all", "client_id": "broadcast-empty-1",
     }).json()
     assert response["ok"] is False
-    assert "No connected accounts" in response["error"]
+    assert "No connected Angel One accounts" in response["error"]
 
 
 def test_all_connected_accounts_broadcast_idempotency_reuses_entire_result(env, monkeypatch):

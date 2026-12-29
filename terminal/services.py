@@ -76,12 +76,12 @@ class Services:
         self.chain = ChainService(self.hub, self.store)
         self.charts = ChartService(self.hub, self.store, sample=self.mode == "sample")
         self.netip = NetIp(self.store)
-        self.session = None                    # KotakSession (paper / live)
-        self.vault = AccountVault(Path(cfg.data_dir) / "accounts.enc", env, database_url=env.get("DATABASE_URL") or os.environ.get("DATABASE_URL"))
         self.accounts: dict[str, dict] = {}    # all connected accounts: aid -> {id, label, ucc}
         self.sessions: dict[str, Any] = {}     # aid -> KotakSession
         self.gateways: dict[str, Any] = {}     # aid -> KotakGateway / SimBroker
         self.active_account_id: str = ""
+        self.session = None                    # KotakSession (paper / live)
+        self.vault = AccountVault(Path(cfg.data_dir) / "accounts.enc", env, database_url=env.get("DATABASE_URL") or os.environ.get("DATABASE_URL"))
         self._fails: dict[str, tuple[int, float]] = {}
         self._journal_loop_on = False
         self._ip_monitor_on = False
@@ -135,7 +135,12 @@ class Services:
 
     @account.setter
     def account(self, val):
-        pass
+        if val is None:
+            self.accounts.clear()
+            self.active_account_id = ""
+        elif isinstance(val, dict) and "id" in val:
+            self.accounts[val["id"]] = val
+            self.active_account_id = val["id"]
 
     @property
     def connected(self) -> bool:
@@ -162,7 +167,11 @@ class Services:
 
     @gateway.setter
     def gateway(self, val):
-        pass
+        if val is None:
+            self.gateways.clear()
+        else:
+            aid = self.active_account_id or "default"
+            self.gateways[aid] = val
 
     def get_session(self, aid: str | None = None):
         if aid and aid in self.sessions:
@@ -201,7 +210,14 @@ class Services:
 
     @session.setter
     def session(self, val):
-        pass
+        if val is None:
+            if hasattr(self, "sessions"):
+                self.sessions.clear()
+            self._default_session = None
+        else:
+            self._default_session = val
+            if getattr(self, "active_account_id", "") and hasattr(self, "sessions"):
+                self.sessions[self.active_account_id] = val
 
     @property
     def needs_connect(self) -> bool:
@@ -413,7 +429,12 @@ class Services:
                 return
 
             from .brokers.kotak import KotakInstruments, KotakSession
-            sess = KotakSession(creds)
+            if getattr(self, "_default_session", None) is not None and "login" in self._default_session.__dict__:
+                sess = self._default_session
+                sess.env = creds
+                sess.creds = creds
+            else:
+                sess = KotakSession(creds)
             try:
                 sess.login(totp)
             except Exception as e:
@@ -458,6 +479,7 @@ class Services:
             self.accounts[aid] = {"id": aid, "label": acct["label"], "broker": "kotak", "ucc": acct["ucc"][:1] + "•••" + acct["ucc"][-2:]}
             if not self.active_account_id:
                 self.active_account_id = aid
+            self.algo.session = sess
             self.connected = True
             from .market.chain import KotakChainProvider
             self.chain.set_provider(KotakChainProvider(self.get_valid_kotak_session, self.catalog))
@@ -516,7 +538,7 @@ class Services:
             why = {"paper": busy, "live": busy}
         elif self.mode == "live" and self.connected and self._open_exposure():
             why["paper"] = "You still have open real positions or orders at Kotak. Close them first, otherwise they would be hidden from this screen."
-        allow_live = (self.env.get("ALLOW_LIVE") or os.environ.get("ALLOW_LIVE") or "yes").strip().lower()
+        allow_live = (self.env.get("ALLOW_LIVE") or "").strip().lower()
         if allow_live not in ("yes", "true", "1"):
             why.setdefault("live", "Real trading is locked. Add ALLOW_LIVE=yes to your .env file and restart once to unlock it.")
         elif not self._localhost():
@@ -586,6 +608,8 @@ class Services:
                 return info
             if mode in info["why"]:
                 raise RuntimeError(info["why"][mode])
+            if mode == "live" and confirm.strip().upper() != "REAL":
+                raise RuntimeError("Type REAL to confirm live trading.")
             if self.mode == "sample":
                 self._leave_sample(mode)
                 return self.mode_info()

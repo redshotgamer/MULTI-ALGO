@@ -114,7 +114,7 @@ def _mcx_frame():
     return pd.DataFrame({
         "psymbol": [1, 2, 3, 4, 5, 6], "ptrdsymbol": ["GOLDM26DECFUT", "GOLDM26DEC120000CE", "GOLDM26DEC120000PE", "GOLD26DECFUT", "SILVERMIC26NOVFUT", "XYZ26DECFUT"],
         "psymbolname": ["GOLDM", "GOLDM", "GOLDM", "GOLD", "SILVERMIC", "XYZ"], "poptiontype": ["XX", "CE", "PE", "XX", "XX", "XX"],
-        "pexpirydate": [1796376000 + 86400 * i for i in range(6)], "dstrikeprice": [0, 12000000, 12000000, 0, 0, 0],
+        "pexpirydate": [1827748800 + 86400 * i for i in range(6)], "dstrikeprice": [0, 12000000, 12000000, 0, 0, 0],
         "llotsize": [100, 100, 100, 1000, 1, 5], "dticksize": [100, 100, 100, 100, 100, 100]})
 
 
@@ -145,9 +145,9 @@ def test_kotak_commodity_chain_calls_mcx_fo_and_uses_the_future_as_spot():
     with pytest.raises(ChainUnavailable, match="not in Kotak's F&O list|F&O"):
         p.check("NOPE")
     assert p._exchange("GOLDM") == "mcx_fo" and p._exchange("NIFTY") == "nse_fo"
-    assert p._iso("2026-12-04", "mcx_fo") == "2026-12-04"
-    assert p._iso("1796000000", "mcx_fo")                                    # Unix-seconds expiries are understood
-    raw = p.fetch("GOLDM", "2026-12-04")
+    assert p._iso("2027-12-04", "mcx_fo") == "2027-12-04"
+    assert p._iso("1827400000", "mcx_fo")                                    # Unix-seconds expiries are understood
+    raw = p.fetch("GOLDM", "2027-12-04")
     assert c.calls[0][1]["exchange"] == "mcx_fo" and c.calls[0][1]["underlying"] == "GOLDM"
     assert raw.spot_key and raw.spot_key.startswith("mcx_fo|")
 
