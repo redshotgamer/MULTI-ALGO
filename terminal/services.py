@@ -431,6 +431,7 @@ class Services:
             from .brokers.kotak import KotakInstruments, KotakSession
             if getattr(self, "_default_session", None) is not None and "login" in self._default_session.__dict__:
                 sess = self._default_session
+                sess.env = creds
                 sess.creds = creds
             else:
                 sess = KotakSession(creds)
