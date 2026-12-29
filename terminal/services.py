@@ -76,12 +76,12 @@ class Services:
         self.chain = ChainService(self.hub, self.store)
         self.charts = ChartService(self.hub, self.store, sample=self.mode == "sample")
         self.netip = NetIp(self.store)
-        self.session = None                    # KotakSession (paper / live)
-        self.vault = AccountVault(Path(cfg.data_dir) / "accounts.enc", env, database_url=env.get("DATABASE_URL") or os.environ.get("DATABASE_URL"))
         self.accounts: dict[str, dict] = {}    # all connected accounts: aid -> {id, label, ucc}
         self.sessions: dict[str, Any] = {}     # aid -> KotakSession
         self.gateways: dict[str, Any] = {}     # aid -> KotakGateway / SimBroker
         self.active_account_id: str = ""
+        self.session = None                    # KotakSession (paper / live)
+        self.vault = AccountVault(Path(cfg.data_dir) / "accounts.enc", env, database_url=env.get("DATABASE_URL") or os.environ.get("DATABASE_URL"))
         self._fails: dict[str, tuple[int, float]] = {}
         self._journal_loop_on = False
         self._ip_monitor_on = False
@@ -211,11 +211,12 @@ class Services:
     @session.setter
     def session(self, val):
         if val is None:
-            self.sessions.clear()
+            if hasattr(self, "sessions"):
+                self.sessions.clear()
             self._default_session = None
         else:
             self._default_session = val
-            if self.active_account_id:
+            if getattr(self, "active_account_id", "") and hasattr(self, "sessions"):
                 self.sessions[self.active_account_id] = val
 
     @property
